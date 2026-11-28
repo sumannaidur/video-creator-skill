@@ -43,6 +43,8 @@ class PurgeTests(unittest.TestCase):
         self.assertEqual(result["actual_removed_logical_bytes"],18)
         self.assertEqual(m.inv.inventory(self.root),before)
         self.assertEqual({p.name for p in self.q.iterdir()},{"journal.jsonl"})
+        with self.assertRaisesRegex(ValueError,"purge already started"):
+            m.propose(self.root,self.q,self.h)
     def test_wrong_authorization(self):
         with self.assertRaises(ValueError):m.purge(self.root,self.q,self.h,"wrong")
         self.assertTrue((self.q/"000000.jpg").exists())
@@ -66,7 +68,15 @@ class PurgeTests(unittest.TestCase):
             with self.assertRaises(ValueError):m.purge(self.root,self.q,self.h,self.auth)
         self.assertFalse((self.q/"000000.jpg").exists())
         self.assertTrue((self.q/"000001.jpg").exists())
-        with self.assertRaises(ValueError):m.purge(self.root,self.q,self.h,self.auth)
+        before=(self.q/"journal.jsonl").read_bytes()
+        with self.assertRaisesRegex(ValueError,"purge already started"):
+            m.purge(self.root,self.q,self.h,self.auth)
+        from cleanup_restore import restore
+        with self.assertRaisesRegex(ValueError,"purge already started"):
+            restore(self.root,self.q,self.h)
+        self.assertEqual((self.q/"journal.jsonl").read_bytes(),before)
+        self.assertEqual((self.q/"000001.jpg").read_bytes(),b"frame two")
+        self.assertFalse((self.root/"project.lock").exists())
 
 if __name__=="__main__":
     unittest.main(verbosity=2)

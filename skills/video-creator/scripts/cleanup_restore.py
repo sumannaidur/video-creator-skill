@@ -50,6 +50,8 @@ def read_journal(location, root, authorization):
     recovery=False
     for row in records[1:]:
         event=row["event"]
+        if event in ("purge-begin", "purge-intent", "purged", "purge-verified"):
+            raise ValueError("purge already started; automatic restore or retry refused; preserve journal for operator review")
         if event=="verified":
             if verified or recovery or moved!=set(expected):
                 raise ValueError("invalid quarantine verification sequence")
