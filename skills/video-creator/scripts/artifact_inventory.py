@@ -114,7 +114,9 @@ def inventory(project):
                     raise ValueError("inventory entry bound exceeded")
                 path = Path(entry.path)
                 rel = path.relative_to(root).as_posix()
-                info = entry.stat(follow_symlinks=False)
+                # Windows DirEntry.stat() reports zero for st_nlink, st_ino and st_dev.
+                # Use a fresh non-following path stat before the hardlink check.
+                info = path.lstat()
                 try:
                     portable(rel)
                 except ValueError:

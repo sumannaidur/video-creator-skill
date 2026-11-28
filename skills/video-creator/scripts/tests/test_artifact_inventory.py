@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 spec=importlib.util.spec_from_file_location("inventory",Path(__file__).resolve().parents[1]/"artifact_inventory.py")
 m=importlib.util.module_from_spec(spec)
@@ -68,6 +69,28 @@ class InventoryTests(unittest.TestCase):
         self.ledger["stages"]["research"]["declared_inputs"]=[["missing.txt","0"*64]]
         self.save()
         self.assertTrue(any(x["path"]=="missing.txt" for x in m.inventory(self.root)["issues"]))
+
+    def test_scandir_cached_metadata_not_used_for_link_count(self):
+        self.write("regular.txt",b"data")
+        scan=os.scandir
+        class Entry:
+            def __init__(self,entry):
+                self.path=entry.path
+            def stat(self,**kwargs):
+                raise AssertionError("cached DirEntry metadata must not decide hardlink safety")
+        class Scan:
+            def __init__(self,path):
+                self.inner=scan(path)
+            def __enter__(self):
+                return (Entry(e) for e in self.inner.__enter__())
+            def __exit__(self,*args):
+                return self.inner.__exit__(*args)
+        with patch.object(m.os,"scandir",side_effect=Scan):
+            report=m.inventory(self.root)
+        self.assertEqual(report["excluded"],[])
+        self.assertEqual({f["path"] for f in report["files"]},
+                         {"project.json","inputs/topic.txt","regular.txt"})
+        self.assertEqual(report["issues"],[])
 
     def test_hardlink_excluded(self):
         self.write("a",b"data")
