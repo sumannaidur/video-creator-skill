@@ -24,7 +24,11 @@ ap.add_argument("--reconstruct", action="store_true", help="also regenerate deli
 ap.add_argument("--retention-lifecycle", action="store_true", help="authorize cleanup of generated disposable fixture frames only")
 ap.add_argument("--editing-benchmark", action="store_true", help="measure actual revision checkpoint reuse and local edit isolation")
 ap.add_argument("--determinism", action="store_true", help="add independent fresh-render RGB controls to editing benchmark")
+ap.add_argument("--capture-probe", action="store_true", help="run bounded capture-order and repeated-capture diagnostics")
 opts = ap.parse_args()
+if opts.capture_probe:
+    if opts.retention_lifecycle: ap.error("--capture-probe cannot combine with retention lifecycle")
+    opts.editing_benchmark = True
 if opts.determinism:
     if opts.retention_lifecycle: ap.error("--determinism cannot combine with retention lifecycle")
     opts.editing_benchmark = True
@@ -504,6 +508,12 @@ if opts.editing_benchmark:
         write(work,"determinism-results.json",reports)
         check("decoded pixel diagnostics cover five independent comparisons",
               len(reports)==5 and all(r["frame_reuse_authorized"] is False for r in reports.values()))
+    if opts.capture_probe:
+        node("tests/capture_probe.mjs","--out",work/"capture-probe","--scale","0.5")
+        probe=evidence(work/"capture-probe/capture-probe.json")
+        check("capture probe reports eight independent browser sessions",
+              len(probe["reports"])==8 and all(r["total"]==125 for r in probe["reports"])
+              and probe["frameReuseAuthorized"] is False)
     check("editing benchmark preserves parent production",project_snapshot()==parent_before)
     write(work,"editing-benchmark.json",dict(parent=str(P),parent_render_seconds=parent_ev["renderWallSeconds"],
           parent_bytes=parent_inventory["total_bytes"],revisions=benchmark,parent_unchanged=project_snapshot()==parent_before,
