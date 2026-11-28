@@ -20,7 +20,9 @@ import wave
 SOURCE = Path(__file__).resolve().parents[2]
 ap = argparse.ArgumentParser()
 ap.add_argument("--work", default=str(Path(tempfile.gettempdir()) / "vc-qa-tests"))
-work = Path(ap.parse_args().work).resolve()
+ap.add_argument("--reconstruct", action="store_true", help="also regenerate delivery in a fresh project from retained fixture inputs")
+opts = ap.parse_args()
+work = Path(opts.work).resolve()
 shutil.rmtree(work, ignore_errors=True)
 pkg = work / "installed" / "video-creator"
 shutil.copytree(SOURCE, pkg, ignore=shutil.ignore_patterns("test-*results.json", "__pycache__"))
@@ -127,8 +129,8 @@ resolve_plan(P, tl)
 assert py(S / "captions.py", "build", P).returncode == 0
 
 
-def node(script, *args):
-    done = subprocess.run(["node", str(S / script), "--project", str(P), "--topic", str(TOPIC), "--timeline", "narration/narration.timeline.json",
+def node(script, *args, project=None, topic=None):
+    done = subprocess.run(["node", str(S / script), "--project", str(project or P), "--topic", str(topic or TOPIC), "--timeline", "narration/narration.timeline.json",
                            "--plan", "plan/resolved-plan.json", "--captions", "captions/captions.json", "--fps", "24", *map(str, args)],
                           capture_output=True, text=True, encoding="utf-8")
     assert done.returncode == 0, done.stdout + done.stderr
@@ -194,8 +196,9 @@ report_md = (P / "qa/delivery-report.md").read_text(encoding="utf-8")
 check("readable delivery report states technical pass and open human gates", "technical PASSED" in report_md and "Human review: **pending**" in report_md)
 
 # Read-only replay: use the same live validators, without rewriting evidence or ledger.
-def project_snapshot():
-    return {p.relative_to(P).as_posix(): digest(p) for p in P.rglob("*") if p.is_file()}
+def project_snapshot(project=None):
+    project = project or P
+    return {p.relative_to(project).as_posix(): digest(p) for p in project.rglob("*") if p.is_file()}
 
 def replay(*extra):
     return py(S / "qa.py", "replay", P, *ARGS, *extra)
@@ -227,6 +230,82 @@ try:
           err=replayed.stderr[-300:])
 finally:
     held.rename(frame)
+
+# Opt-in reconstruction proof: copy only selected retained inputs, not old frames,
+# derived visual/audio outputs, QA reports, or the original project ledger.
+if opts.reconstruct:
+    original = project_snapshot()
+    source_ledger = evidence(P / "project.json")
+    q = Path(json.loads(py(S / "project.py", "init", "--root", work / "reconstructed",
+                          "--topic-file", P / source_ledger["topic"]["path"], "--config", cfg).stdout)["created"]["project"])
+    def copy_input(rel):
+        src, dst = P / rel, q / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+        assert digest(src) == digest(dst), rel
+        return dst
+    for stage in ("research", "script", "narration"):
+        st = source_ledger["stages"][stage]
+        outputs = [copy_input(row["path"]) for row in st["outputs"]]
+        ev = copy_input(st["validation"]["evidence"])
+        started = py(S / "project.py", "start", q, stage)
+        assert started.returncode == 0, started.stderr
+        completed = py(S / "project.py", "complete", q, stage,
+                       *sum((["--output", p] for p in outputs), []), "--evidence", ev)
+        assert completed.returncode == 0, completed.stderr
+    copy_input("plan/creative-plan.json")
+    copy_input("audio/mix-spec.json")
+    # Fixture topic is a retained package input, not an original project output.
+    topic = q / "source/topic.js"
+    topic.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(TOPIC, topic)
+    original_render = evidence(P / "render/final/video-evidence.json")
+    assert digest(topic) == original_render["inputs"]["topic"]["sha256"]
+    check("reconstruction workspace has new identity and no copied generated media",
+          evidence(q / "project.json")["id"] != source_ledger["id"]
+          and not (q / "render").exists() and not (q / "audio/final.mp4").exists()
+          and not (q / "audio/mix.wav").exists() and not (q / "qa/qa-report.json").exists())
+    done = py(S / "plan.py", "resolve", q)
+    assert done.returncode == 0, done.stderr
+    done = py(S / "captions.py", "build", q)
+    assert done.returncode == 0, done.stderr
+    node("preflight.mjs", "--out", q / "qa/preflight", project=q, topic=topic)
+    node("render.mjs", "--out", q / "render/final", "--scale", "0.5", "--name", "video.mp4",
+         "--preflight", "qa/preflight/preflight.json", project=q, topic=topic)
+    rendered = evidence(q / "render/final/video-evidence.json")
+    check("reconstruction captures all fresh frames", rendered["checkpoint"]["rendered"] == rendered["frames"]
+          and rendered["checkpoint"]["reused"] == 0 and rendered["failures"] == [],
+          frames=rendered["frames"], checkpoint=rendered["checkpoint"])
+    done = py(S / "project.py", "start", q, "visual-production")
+    assert done.returncode == 0, done.stderr
+    done = py(S / "project.py", "complete", q, "visual-production",
+              *sum((["--output", q / f] for f in VP), []), "--output", topic,
+              "--evidence", q / "qa/preflight/preflight.json")
+    assert done.returncode == 0, done.stderr
+    done = py(S / "audio/mix_audio.py", q / "audio/mix-spec.json")
+    assert done.returncode == 0, done.stderr
+    done = py(S / "project.py", "start", q, "sound")
+    assert done.returncode == 0, done.stderr
+    done = py(S / "project.py", "complete", q, "sound",
+              "--output", q / "audio/mix.wav", "--output", q / "audio/final.mp4",
+              "--output", q / "audio/mix-spec.json", "--evidence", q / "audio/mix.evidence.json")
+    assert done.returncode == 0, done.stderr
+    done = py(S / "qa.py", "report", q, *ARGS, "--complete")
+    rebuilt = evidence(q / "qa/qa-report.json")
+    check("reconstructed delivery passes existing live technical QA",
+          done.returncode == 0 and rebuilt["passed"] is True, blocking=rebuilt["technical"]["blocking"])
+    old_video = evidence(P / "qa/qa-report.json")["technical"]["checks"]["final-video"]["detail"]
+    new_video = rebuilt["technical"]["checks"]["final-video"]["detail"]
+    check("reconstructed delivery matches original technical media properties",
+          old_video == new_video, original=old_video, reconstructed=new_video)
+    check("reconstruction retains original project and grants no new approvals",
+          original == project_snapshot() and rebuilt["human_review"]["status"] == "pending"
+          and rebuilt["publication"]["ready"] is False)
+    write(work, "reconstruction-results.json", dict(original=str(P), reconstructed=str(q),
+          original_sha256=digest(P / "audio/final.mp4"), reconstructed_sha256=digest(q / "audio/final.mp4"),
+          original_unchanged=original == project_snapshot(), technical_pass=rebuilt["passed"],
+          media_properties_match=old_video == new_video, fresh_frames=rendered["checkpoint"]["rendered"],
+          reused_frames=rendered["checkpoint"]["reused"], synthetic_fixture=True))
 
 # Failed: a video that is a project artifact but not the mixed delivery file.
 code, rep, out = qa("--out-dir", "qa/failed", "--video", "render/final/video.mp4")
