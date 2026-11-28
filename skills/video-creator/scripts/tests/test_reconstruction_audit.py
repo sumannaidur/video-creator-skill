@@ -61,5 +61,41 @@ class AuditTests(unittest.TestCase):
         self.save()
         self.assertTrue(self.audit({"renderer":{"scope":"package","path":"scripts/reconstruction_audit.py"}})["recorded_inputs_match"])
 
+    def setup_audio(self,pin_spec=True):
+        self.f.write("audio/narration.wav",b"narration")
+        self.f.write("audio/music.wav",b"music")
+        self.f.write("audio/mix.wav",b"mix")
+        self.f.doc("audio/assets.json",{"assets":{"music":{"sha256":self.f.sha("audio/music.wav"),"license":"original","kind":"music"}}})
+        self.f.doc("audio/spec.json",{"narration":"narration.wav","output":"mix.wav","music":{"file":"music.wav"},"manifest":"assets.json"})
+        self.f.doc("audio/mix.evidence.json",{"passed":True,"spec":"spec.json",
+            "narration":{"path":"narration.wav","sha256":self.f.sha("audio/narration.wav")},
+            "output":{"path":"mix.wav","sha256":self.f.sha("audio/mix.wav")},
+            "video":{"input":"../final.mp4"},
+            "provenance":{"music.wav":{"sha256":self.f.sha("audio/music.wav"),"license":"original","kind":"music"}}})
+        stage=self.f.ledger["stages"]["sound"]
+        stage["outputs"] += [self.f.filepin("audio/mix.evidence.json"),self.f.filepin("audio/assets.json")]
+        if pin_spec:
+            stage["outputs"].append(self.f.filepin("audio/spec.json"))
+        self.f.save()
+    def extended(self):
+        return m.audit(self.root,self.rel,mix_evidence="audio/mix.evidence.json")
+    def test_audio_pins(self):
+        self.setup_audio()
+        a=self.extended()
+        self.assertTrue(a["extended_inputs_match"],a)
+        self.assertFalse(a["reconstruction_verified"])
+    def test_unpinned_spec(self):
+        self.setup_audio(False)
+        a=self.extended()
+        self.assertFalse(a["extended_inputs_match"])
+        self.assertIn("unpinned",[r["status"] for r in a["extended_dependencies"] if r["key"]=="mix-specification"])
+    def test_changed_audio_asset(self):
+        self.setup_audio()
+        self.f.write("audio/music.wav",b"changed")
+        self.assertFalse(self.extended()["extended_inputs_match"])
+    def test_missing_mix_selection(self):
+        a=m.audit(self.root,self.rel,extended=True)
+        self.assertFalse(a["extended_inputs_match"])
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
