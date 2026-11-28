@@ -26,3 +26,32 @@ The renderer's existing checkpoint estimate is reused: 1.5 times pending frames 
 Initial advisory reserves are 1 GiB available RAM and 2 GiB free disk; override in bytes with --memory-reserve and --disk-reserve when justified. These are proposed planning values, not validated safety thresholds. Supply --measured-peak only for comparable measured incremental memory demand above idle, not total installed RAM or a single process RSS. A 25% margin is added. Supply --extra-disk for all additional expected disk demand, including audio, source, reports and other temporary artifacts. Without these estimates, capacity remains unknown unless already insufficient. Status estimated-fit is conditional arithmetic, not permission to render. CLI exit 0 means report generated; inspect status. No quality setting is changed.
 
 Measure again before heavy work. Preserve snapshot and assumptions with the project; do not treat Windows and WSL free memory as additive. Admission rules and stage peak measurements remain separate work.
+
+
+## Resource-aware production decisions (P037.3)
+
+The agent owns the execution plan; resource_probe.py and resource_budget.py provide advisory evidence, not an automatic scheduler. Preserve the resolved locale, voice, style, duration intent, output dimensions, frame rate, caption requirements and QA criteria. Do not silently switch provider, lower final resolution or fps, change encoding quality, omit checks or remove essential storytelling content to fit a budget.
+
+### Plan before heavy stages
+
+1. At project initialization, retain a resource snapshot for the actual project volume. Record creative ambition, requested final configuration, hardware budget and permitted agent effort separately. Do not estimate hardware safety from installed RAM.
+2. Before narration, check host and actual provider environment independently. WSL guest availability is not additional Windows memory. Run synthesis alone; verify its heavy child processes have finished before visual work. Do not terminate unrelated processes or shut down a shared WSL environment.
+3. After narration, use actual timeline duration and intended frame count for visual budgeting. Prefer meaningful art detail at the focal plane, reused reviewed source, bounded keyframe work and short motion trials. Do not replace world construction with generic slides. Keep source and checkpoint identity consistent.
+4. Before rendering, measure fresh resources and run the existing renderer disk preflight. Count only verified compatible existing frames as reusable. The budget formula is not a cap; use observed representative JPEG sizes where available, including dense scenes. A window can reuse final-quality frames only with identical settings and checkpoint identity; reduced-scale previews require separate checkpoints. Short windows bound work per invocation but do not establish a bound on browser memory or total disk retained across all windows.
+5. Finish and release the browser before encoding, and finish encoding before heavy sound processing. Check free memory and target disk again before mix and full decode. Budget additional audio, temporary outputs and retained checkpoints explicitly. Do not overlap heavy stages merely to save wall time.
+
+### Interpret resource evidence
+
+| Budget result | Agent action |
+| --- | --- |
+| insufficient | Do not launch the proposed workload. Preserve completed work, inspect the deficient resource and revise the execution plan. Recheck once after a justified change. If still insufficient, block the stage and report evidence and remedy. |
+| unknown | Do not infer safety. If counters are available and no known shortage exists, use a small representative trial with a fixed scope, time and stop conditions; observe resource demand. If counters are missing or safety cannot be established even for a trial, stop and report. |
+| estimated-fit | Check freshness, environment, workload comparability, other active processes and existing gates. Proceed only with a bounded execution plan; the estimate does not guarantee safe execution. |
+
+Default reserves and margins are provisional. Do not lower them simply to force a fit. A measured incremental peak must come from comparable work and account for the whole workload, not just a single process. A preview at lower output resolution cannot prove final-resolution memory demand. No automatic process-tree measurement or resource-pressure enforcement exists in this slice.
+
+### Preserve decisions and resume
+
+Retain project-local snapshots, budget reports and a compact attempt-specific resource decision record. Include stage, workload/range, requested final configuration, snapshot and budget references with SHA-256, assumptions and unknowns, chosen action, trial bounds, stop conditions, measured evidence where available and limitations. This is an agent-authored convention, not a new ledger schema. Declare these reports among stage outputs when the agent completes a stage; for stages completed by existing tools, retain separate QA artifacts without editing already verified outputs. Use existing fail/block and resume commands for unresolved resource issues. Do not repeat valid stages merely because available memory changed.
+
+Never delete original inputs, verified checkpoints, shared caches or unrelated files to make space. Cleanup remains a separate controlled phase. Report resource shortages, actual elapsed time and measured peaks only when available. P037.4 and P037.5 will evaluate bounded execution and monitoring; actual 8 GB compatibility still needs production evidence.
