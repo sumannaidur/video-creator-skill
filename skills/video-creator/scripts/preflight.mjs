@@ -113,6 +113,7 @@ export async function preflight(argv) {
     binding: {sha256: preflightBinding({inputs, settings, browser}), topic: inputs.topic.sha256, timeline: inputs.timeline.sha256,
       plan: inputs.plan?.sha256 ?? null, backend: backend.name, browser, settings: {...settings, scale: null, quality: null}},
     frames: {inspected: frames, fps: args.fps, duration: installed.duration, transitionFrames, cameraZoomRange: frames ? cameraRange : null},
+    comparison: {inputs, settings, browser, duration: installed.duration, shots: installed.shots ?? [], frames: Math.ceil(installed.duration * args.fps)},
     exempt, checks, defects: defects.sort((a, b) => a.seconds - b.seconds),
     wallSeconds: Math.round((performance.now() - started) / 100) / 10,
   };
