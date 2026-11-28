@@ -21,9 +21,15 @@ SOURCE = Path(__file__).resolve().parents[2]
 ap = argparse.ArgumentParser()
 ap.add_argument("--work", default=str(Path(tempfile.gettempdir()) / "vc-qa-tests"))
 ap.add_argument("--reconstruct", action="store_true", help="also regenerate delivery in a fresh project from retained fixture inputs")
+ap.add_argument("--retention-lifecycle", action="store_true", help="authorize cleanup of generated disposable fixture frames only")
 opts = ap.parse_args()
 work = Path(opts.work).resolve()
-shutil.rmtree(work, ignore_errors=True)
+if opts.retention_lifecycle:
+    # Never delete an existing work directory for the destructive integration test.
+    work = Path(tempfile.mkdtemp(prefix="vc-retention-"))
+    opts.reconstruct = True
+else:
+    shutil.rmtree(work, ignore_errors=True)
 pkg = work / "installed" / "video-creator"
 shutil.copytree(SOURCE, pkg, ignore=shutil.ignore_patterns("test-*results.json", "__pycache__"))
 S = pkg / "scripts"
@@ -139,7 +145,7 @@ def node(script, *args, project=None, topic=None):
 
 node("preflight.mjs", "--out", P / "qa/preflight")
 node("render.mjs", "--out", P / "render/final", "--scale", "0.5", "--name", "video.mp4", "--preflight", "qa/preflight/preflight.json")
-VP = ["render/final/video.mp4", "render/final/video-evidence.json", "captions/captions.json", "captions/captions.srt", "captions/captions.vtt", "qa/preflight/preflight.json"]
+VP = ["render/final/" + evidence(P / "render/final/video-evidence.json")["sourceSnapshot"]["path"], "render/final/video.mp4", "render/final/video-evidence.json", "captions/captions.json", "captions/captions.srt", "captions/captions.vtt", "qa/preflight/preflight.json"]
 py(S / "project.py", "start", P, "visual-production")
 done = py(S / "project.py", "complete", P, "visual-production", *sum((["--output", P / f] for f in VP), []), "--evidence", P / "qa/preflight/preflight.json")
 assert done.returncode == 0, done.stderr
@@ -230,6 +236,79 @@ try:
           err=replayed.stderr[-300:])
 finally:
     held.rename(frame)
+
+# Actual lifecycle on the generated fixture only. The flag authorizes the
+# disposable test data, never any user production or externally selected root.
+if opts.retention_lifecycle:
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(S))
+    import cleanup_plan as planner
+    import cleanup_quarantine as quarantine
+    import cleanup_restore as restore
+    import cleanup_purge as purge
+    import recovery_inspect as recovery
+    inv=planner.inv
+    original=project_snapshot()
+    snap=inv.inventory(P)
+    assert not snap["issues"] and not snap["excluded"], snap
+    ev=evidence(P/"render/final/video-evidence.json")
+    source_manifest=P/"render/final"/ev["sourceSnapshot"]["path"]
+    manifest=evidence(source_manifest)
+    assert digest(source_manifest)==ev["sourceSnapshot"]["sha256"]
+    assert all(digest(source_manifest.parent/r["path"])==r["sha256"] for r in manifest["inputs"])
+    check("retention fixture preserves pinned source snapshot", bool(manifest["inputs"]), bytes=manifest["bytes"])
+    def filepin(rel):
+        return dict(path=rel,sha256=digest(P/rel))
+    release=dict(schema="video-creator.checkpoint-release",version=1,project_id=snap["project_id"],
+        ledger_sha256=snap["ledger_sha256"],inventory_sha256=planner.pin(snap),
+        reviewer="disposable synthetic fixture authorization",review_released=True,
+        external_references_checked=True,writers_stopped=True,regeneration_inputs_retained=True,
+        delivery=filepin("audio/final.mp4"),qa=filepin("qa/qa-report.json"),
+        checkpoints=[dict(directory="render/final/frames",config_hash=ev["checkpoint"]["configHash"],
+          manifest_sha256=digest(P/"render/final/frames/manifest.json"),
+          journal_sha256=digest(P/"render/final/frames/frames.jsonl"),
+          render_evidence=filepin("render/final/video-evidence.json"))])
+    proposal=planner.plan(P,release)
+    write(work,"retention-plan.json",proposal)
+    assert not proposal["blockers"], proposal["blockers"]
+    assert len(proposal["candidates"])==ev["frames"], proposal["candidates"]
+    h=planner.pin(proposal)
+    check("retention plan selects only actual journal-pinned frames",
+          all(c["path"].startswith("render/final/frames/") and c["path"].endswith(".jpg") for c in proposal["candidates"])
+          and original==project_snapshot(), frames=len(proposal["candidates"]), bytes=proposal["projected_bytes"])
+    first=quarantine.quarantine(P,release,proposal,h)
+    location=Path(first["location"])
+    inspection=recovery.inspect(P,location,h)
+    check("real quarantine is reversible and reports zero reclaimed bytes",
+          first["actual_reclaimed_bytes"]==0 and inspection["state"]=="quarantined" and not inspection["blockers"])
+    done=replay()
+    check("live QA after full quarantine",done.returncode==0,err=done.stderr[-300:])
+    assert done.returncode==0,done.stderr
+    restored=restore.restore(P,location,h)
+    check("full restoration reproduces original project bytes",
+          restored["restored_now"]==ev["frames"] and original==project_snapshot())
+    assert original==project_snapshot()
+    second=quarantine.quarantine(P,release,proposal,h)
+    location=Path(second["location"])
+    pp=purge.propose(P,location,h)
+    auth=planner.pin(pp)
+    write(work,"retention-purge-proposal.json",dict(proposal=pp,purge_sha256=auth))
+    # Exact separate digest, confined to the fresh synthetic fixture.
+    assert P.is_relative_to(work) and location.is_relative_to(work)
+    removed=purge.purge(P,location,h,auth)
+    expected={k:v for k,v in original.items() if k not in {c["path"] for c in proposal["candidates"]}}
+    check("real purge removes only approved checkpoint bytes",
+          removed["actual_removed_logical_bytes"]==proposal["projected_bytes"]
+          and project_snapshot()==expected and {p.name for p in location.iterdir()}=={"journal.jsonl"},
+          logical_bytes=removed["actual_removed_logical_bytes"],volume_delta=removed["observed_volume_free_delta_bytes"])
+    assert project_snapshot()==expected
+    done=replay()
+    check("live QA after permanent frame purge",done.returncode==0,err=done.stderr[-300:])
+    assert done.returncode==0,done.stderr
+    write(work,"retention-results.json",dict(project=str(P),before_bytes=snap["total_bytes"],
+          after_bytes=inv.inventory(P)["total_bytes"],frames=ev["frames"],purge=removed,
+          retained_hashes_match=project_snapshot()==expected,post_purge_qa=True,
+          source_snapshot_sha256=ev["sourceSnapshot"]["sha256"],synthetic_fixture=True))
 
 # Opt-in reconstruction proof: copy only selected retained inputs, not old frames,
 # derived visual/audio outputs, QA reports, or the original project ledger.

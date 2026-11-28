@@ -58,3 +58,8 @@ Run python -I scripts/recovery_inspect.py PROJECT QUARANTINE --plan-sha256 ORIGI
 
 
 Preserve render source-snapshots directories introduced in P038.7A.2; they are editable source/evidence, not checkpoint media. See [rendering](rendering.md#recorded-source-preservation-p0387a2). Historical missing bytes must remain unresolved rather than replacing their original pins. No automatic source snapshot cleanup.
+
+
+## Complete disposable media lifecycle test (P038.7B)
+
+Run python -I scripts/tests/test_qa.py --retention-lifecycle. This explicit test flag authorizes removal only of frames generated inside a fresh temporary fixture; it ignores --work and does not remove existing directories. It uses actual renderer outputs and live QA, verifies the source manifest, plans exact checkpoint candidates, quarantines, replays QA, restores and compares project hashes, quarantines again, constructs the separate purge digest and exercises the real purge command implementation. Post-purge QA runs before isolated reconstruction from retained inputs. Reports are written to the printed temporary workspace. Logical bytes removed and observed free-volume change are distinct; journal overhead is retained. No actual user production is cleaned and no human/publication approval is established. This is compact synthetic integration evidence, not proof of full-scale production cleanup or all historical reconstruction.
