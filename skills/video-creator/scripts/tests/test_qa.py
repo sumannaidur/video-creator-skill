@@ -30,7 +30,10 @@ ap.add_argument("--production-determinism", action="store_true", help="actual re
 ap.add_argument("--reference-migration", action="store_true", help="verify localized migration against a fresh full reference")
 ap.add_argument("--platform-adaptation", action="store_true", help="render a separate full-bleed portrait and landscape adaptation")
 ap.add_argument("--platform-fullhd", action="store_true", help="run platform adaptations at full resolution and 30 fps with resource guard")
+ap.add_argument("--delivery-package", action="store_true", help="validate minimal and editable exports of the disposable production")
 opts = ap.parse_args()
+if opts.delivery_package and any((opts.platform_adaptation,opts.platform_fullhd,opts.reconstruct,opts.retention_lifecycle,opts.editing_benchmark,opts.determinism,opts.capture_probe,opts.optimized_capture_probe,opts.production_determinism,opts.reference_migration)):
+    ap.error("delivery package must run separately")
 if opts.platform_fullhd: opts.platform_adaptation = True
 if opts.platform_adaptation and any((opts.reconstruct,opts.retention_lifecycle,opts.editing_benchmark,opts.determinism,opts.capture_probe,opts.optimized_capture_probe,opts.production_determinism,opts.reference_migration)):
     ap.error("platform adaptation must run separately")
@@ -53,6 +56,8 @@ if opts.retention_lifecycle:
     # Never delete an existing work directory for the destructive integration test.
     work = Path(tempfile.mkdtemp(prefix="vc-retention-"))
     opts.reconstruct = True
+elif opts.delivery_package:
+    work = Path(tempfile.mkdtemp(prefix="vc-delivery-"))
 elif opts.platform_adaptation:
     work = Path(tempfile.mkdtemp(prefix="vc-platform-"))
 elif opts.editing_benchmark:
@@ -417,6 +422,29 @@ if opts.reconstruct:
           original_unchanged=original == project_snapshot(), technical_pass=rebuilt["passed"],
           media_properties_match=old_video == new_video, fresh_frames=rendered["checkpoint"]["rendered"],
           reused_frames=rendered["checkpoint"]["reused"], synthetic_fixture=True))
+
+# P039.6: independent verified exports before negative QA mutations.
+if opts.delivery_package:
+    parent_before=project_snapshot()
+    manifests={}
+    for mode in ("minimal","editable"):
+        dest=work/f"delivery-{mode}"
+        done=py(S/"delivery_package.py",P,dest,"--mode",mode,*ARGS,"--confirm-writers-stopped")
+        assert done.returncode==0,done.stderr
+        m=evidence(dest/"delivery-manifest.json")
+        expected={r["path"]:r["sha256"] for r in m["files"]}
+        actual={p.relative_to(dest).as_posix():digest(p) for p in dest.rglob("*") if p.is_file() and p!=dest/"delivery-manifest.json"}
+        check(mode+" export verifies every copied file and live QA",
+              expected==actual and m["technical_pass"] and m["live_qa_replayed"] and not m["publication_ready"])
+        check(mode+" export has intended scope",
+              (expected==parent_before if mode=="editable" else
+               "audio/final.mp4" in expected and "captions/captions.srt" in expected
+               and "qa/qa-report.json" in expected and not any("/frames/" in k for k in expected)))
+        manifests[mode]=dict(destination=str(dest),files=len(expected),bytes=m["total_bytes"])
+        refused=py(S/"delivery_package.py",P,dest,"--mode",mode,*ARGS,"--confirm-writers-stopped")
+        check(mode+" export refuses overwrite",refused.returncode!=0 and evidence(dest/"delivery-manifest.json")==m)
+    check("delivery packaging preserves source project",project_snapshot()==parent_before)
+    write(work,"delivery-packaging.json",dict(exports=manifests,source_unchanged=project_snapshot()==parent_before))
 
 # P039.5A/B: three independent full-bleed compositions, identical narration and story.
 if opts.platform_adaptation:
