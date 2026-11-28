@@ -23,7 +23,11 @@ ap.add_argument("--work", default=str(Path(tempfile.gettempdir()) / "vc-qa-tests
 ap.add_argument("--reconstruct", action="store_true", help="also regenerate delivery in a fresh project from retained fixture inputs")
 ap.add_argument("--retention-lifecycle", action="store_true", help="authorize cleanup of generated disposable fixture frames only")
 ap.add_argument("--editing-benchmark", action="store_true", help="measure actual revision checkpoint reuse and local edit isolation")
+ap.add_argument("--determinism", action="store_true", help="add independent fresh-render RGB controls to editing benchmark")
 opts = ap.parse_args()
+if opts.determinism:
+    if opts.retention_lifecycle: ap.error("--determinism cannot combine with retention lifecycle")
+    opts.editing_benchmark = True
 work = Path(opts.work).resolve()
 if opts.retention_lifecycle:
     # Never delete an existing work directory for the destructive integration test.
@@ -475,6 +479,31 @@ if opts.editing_benchmark:
         benchmark[label]=dict(project=str(q),seed=seed,checkpoint=ev["checkpoint"],
             seed_seconds=seed_seconds,render_seconds=render_seconds,total_seconds=time.perf_counter()-started,
             project_bytes=inv.inventory(q)["total_bytes"],technical_pass=qa_doc["passed"])
+    if opts.determinism:
+        import importlib.util
+        spec=importlib.util.spec_from_file_location("pixel_diagnostics",S/"tests/pixel_diagnostics.py")
+        pixels=importlib.util.module_from_spec(spec);spec.loader.exec_module(pixels)
+        control_dirs=[]
+        for i in range(2):
+            out=work/f"fresh-control-{i}"
+            node("render.mjs","--out",out,"--scale","0.5","--name","video.mp4",
+                 "--preflight","qa/preflight/preflight.json")
+            ev=evidence(out/"video-evidence.json")
+            check("independent control "+str(i)+" captures every frame under original configuration",
+                  ev["checkpoint"]["rendered"]==125 and ev["checkpoint"]["reused"]==0
+                  and ev["checkpoint"]["configHash"]==parent_ev["checkpoint"]["configHash"]
+                  and ev["failures"]==[])
+            control_dirs.append(out/"frames")
+        base=P/"render/final/frames"
+        local=Path(benchmark["local"]["project"])/"render/final/frames"
+        reports={}
+        for label,a,b in (("parent-control-0",base,control_dirs[0]),("parent-control-1",base,control_dirs[1]),
+                          ("control-control",*control_dirs),("parent-local",base,local),
+                          ("control-local",control_dirs[0],local)):
+            reports[label]=pixels.compare(a,b,125,540,960,76)
+        write(work,"determinism-results.json",reports)
+        check("decoded pixel diagnostics cover five independent comparisons",
+              len(reports)==5 and all(r["frame_reuse_authorized"] is False for r in reports.values()))
     check("editing benchmark preserves parent production",project_snapshot()==parent_before)
     write(work,"editing-benchmark.json",dict(parent=str(P),parent_render_seconds=parent_ev["renderWallSeconds"],
           parent_bytes=parent_inventory["total_bytes"],revisions=benchmark,parent_unchanged=project_snapshot()==parent_before,
