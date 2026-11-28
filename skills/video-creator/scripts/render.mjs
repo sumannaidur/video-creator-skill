@@ -27,8 +27,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { RENDER_PLAN, checkCueUse, loadRenderPlan } from './lib/resolved-plan.mjs';
 import { CAPTIONS, HIDDEN, loadCaptions } from './lib/captions.mjs';
 import { validatePaths, validateTiming } from './lib/prerender.mjs';
+import { createResourceGuard } from './lib/resource-guard.mjs';
 
-export const INTERRUPTED = 75, LOCKED = 3;
+export const INTERRUPTED = 75, LOCKED = 3, RESOURCE_PAUSED = 76;
 const here = dirname(fileURLToPath(import.meta.url));
 const hash = buffer => createHash('sha256').update(buffer).digest('hex');
 const die = (message, code = 'usage') => { throw Object.assign(new Error(message), {usage: code === 'usage', code}); };
@@ -44,7 +45,7 @@ export function parseArgs(argv) {
     args[key] = argv[++i];
   }
   const known = ['topic', 'timeline', 'out', 'project', 'style', 'backend', 'locale', 'font', 'name', 'width', 'height', 'scale', 'fps',
-    'quality', 'crf', 'keys-only', 'validate-only', 'window', 'stop-after', 'batch-frames', 'options', 'chrome', 'clean-frames', 'plan', 'preflight', 'captions', 'no-captions'];
+    'quality', 'crf', 'keys-only', 'validate-only', 'window', 'stop-after', 'batch-frames', 'min-free-memory-mib', 'min-free-disk-mib', 'options', 'chrome', 'clean-frames', 'plan', 'preflight', 'captions', 'no-captions'];
   for (const key of Object.keys(args)) if (!known.includes(key)) die(`Unknown option --${key}`);
   for (const key of ['topic', 'timeline', 'out']) if (!args[key]) die(`--${key} is required`);
   const num = (key, ok) => { const v = Number(args[key]); if (!Number.isFinite(v) || !ok(v)) die(`Invalid --${key}: ${args[key]}`); args[key] = v; };
@@ -59,6 +60,7 @@ export function parseArgs(argv) {
     num('batch-frames', v => Number.isSafeInteger(v) && v >= 1);
     if (['keys-only', 'validate-only', 'window', 'stop-after', 'clean-frames'].some(k => args[k] !== undefined)) die('--batch-frames requires a full-range checkpoint and cannot be combined with preview, interruption or cleanup options');
   }
+  for (const key of ['min-free-memory-mib', 'min-free-disk-mib']) if (args[key] !== undefined) num(key, v => Number.isSafeInteger(v) && v >= 1 && v <= 2**30);
   if (args.window !== undefined) {
     const m = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(args.window);
     if (!m || !(Number(m[2]) > Number(m[1]))) die(`Invalid --window ${args.window}; expected start:end in seconds, end > start`);
@@ -217,6 +219,22 @@ export async function render(argv) {
     const evidence = {name: args.name, backend: backendFile, settings, inputs, output: args.output, keyframes: []};
     const framesDir = join(args.out, 'frames');
     const fps = args.fps, scale = args.scale;
+    const guard = args['min-free-memory-mib'] !== undefined || args['min-free-disk-mib'] !== undefined
+      ? createResourceGuard({dir: args.out, minMemoryBytes: (args['min-free-memory-mib'] ?? 1024)*2**20,
+          minDiskBytes: (args['min-free-disk-mib'] ?? 2048)*2**20}) : null;
+    const checkResources = async phase => {
+      if (!guard) return;
+      const ok = await guard.check(phase);
+      evidence.resources = guard.summary;
+      if (!ok) {
+        const report = {schema: 'video-creator.resource-pause', version: 1, status: 'paused',
+          resources: guard.summary, checkpoint: evidence.checkpoint ?? null};
+        await writeFile(join(args.out, 'resource-pause.json.tmp'), JSON.stringify(report, null, 2)+'\n');
+        await rename(join(args.out, 'resource-pause.json.tmp'), join(args.out, 'resource-pause.json'));
+        throw Object.assign(new Error('Resource guard paused at '+phase+'; inspect resource-pause.json'), {code: RESOURCE_PAUSED});
+      }
+    };
+    await checkResources('before-browser');
     const session = await backend.open({chrome: args.chrome, width: args.width, height: args.height, locale: args.locale, font: args.font});
     try {
       evidence.browser = session.version;
@@ -263,6 +281,7 @@ export async function render(argv) {
       }
       const pngs = {};
       for (const [name, t] of evidence.checks.keyframes) {
+        await checkResources('before-keyframe');
         const state = await seek(t);
         let composition = {status: 'not-declared', findings: []};
         if (declarations && Object.hasOwn(declarations, name)) {
@@ -316,6 +335,7 @@ export async function render(argv) {
       evidence.checkpoint.freeBytesBefore = await ensureSpace(args.out, Math.ceil(todo.length * estimate * 1.5 + (batch === undefined ? (range[1] - range[0]) * estimate * .2 : 0) + 64 * 2 ** 20));
       const log = join(framesDir, 'frames.jsonl');
       for (const i of todo) {
+        await checkResources('before-frame');
         if (args['stop-after'] !== undefined && evidence.checkpoint.rendered >= args['stop-after'])
           throw Object.assign(new Error(`Stopped after ${evidence.checkpoint.rendered} new frames (simulated interruption)`), {code: INTERRUPTED});
         const state = await seek(i / fps);
@@ -329,12 +349,13 @@ export async function render(argv) {
         checkpoint.valid.set(i, entry);
         evidence.checkpoint.rendered++;
       }
+      await checkResources('after-frames');
       if (batch !== undefined) {
         const remaining = checkpoint.todo.length - evidence.checkpoint.rendered;
         evidence.batch = {schema: 'video-creator.render-batch', version: 1, status: remaining ? 'partial' : 'frames-ready',
           limit: batch, totalFrames: total, verifiedFrames: total - remaining, remainingFrames: remaining,
           configHash, rendered: evidence.checkpoint.rendered, reused: checkpoint.stats.reused,
-          renderWallSeconds: (performance.now() - elapsed) / 1000};
+          renderWallSeconds: (performance.now() - elapsed) / 1000, ...(guard ? {resources: guard.summary} : {})};
         // This is progress, never media or stage-completion evidence.
         return evidence;
       }
@@ -345,6 +366,7 @@ export async function render(argv) {
     } finally { await session.close(); }
 
     // Encode only from a complete, verified frame set.
+    await checkResources('before-encode');
     const [from, to] = evidence.window?.frames ?? [0, evidence.frames], count = to - from;
     const recheck = await openCheckpoint(framesDir, JSON.parse(await readFile(join(framesDir, 'manifest.json'), 'utf8')), evidence.frames, [from, to]);
     if (recheck.todo.length) throw new Error(`Frames incomplete or corrupt before encoding: ${recheck.todo.slice(0, 10).join(', ')}`);
@@ -354,16 +376,19 @@ export async function render(argv) {
       if (result.status !== 0) throw new Error(cmd + ' failed: ' + result.stderr.slice(-2000));
       return result.stdout + result.stderr;
     };
+    await checkResources('before-ffmpeg');
     const cut = evidence.window ? ['-ss', String(from / fps)] : [], length = evidence.window ? ['-t', String(count / fps)] : [];
     run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-framerate', String(fps), '-start_number', String(from),
       '-i', join(framesDir, '%06d.jpg'), ...cut, '-i', audioFile, '-map', '0:v', '-map', '1:a', '-frames:v', String(count),
       '-vf', 'scale=in_range=pc:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-preset', 'medium', '-crf', String(args.crf),
       '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-r', String(fps),
       '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-af', 'apad', '-shortest', ...length, '-movflags', '+faststart', partial]);
+    await checkResources('after-encode');
     await rename(partial, file);
     const probe = JSON.parse(run('ffprobe', ['-v', 'error', '-count_frames', '-show_entries',
       'stream=codec_type,codec_name,profile,width,height,pix_fmt,r_frame_rate,nb_read_frames,sample_rate,channels,start_time,duration:format=duration',
       '-of', 'json', file]));
+    await checkResources('before-decode');
     const decode = run('ffmpeg', ['-hide_banner', '-v', 'error', '-i', file, '-f', 'null', '-']).trim();
     const onset = source => Number(run('ffmpeg', ['-hide_banner', '-i', source, '-af', 'silencedetect=noise=-40dB:d=0.2', '-f', 'null', '-'])
       .match(/silence_end: ([\d.]+)/)?.[1]);
@@ -401,6 +426,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       : `keyframes only: ${evidence.keyframes.length} keyframes, ${evidence.cueChecks.length} cue checks passed`);
   } catch (error) {
     console.error((error.usage ? 'Usage error: ' : error.code && typeof error.code === 'string' ? `[${error.code}] ` : '') + error.message);
-    process.exit(error.code === INTERRUPTED ? INTERRUPTED : error.code === 'locked' ? LOCKED : error.usage ? 2 : 1);
+    process.exit(error.code === INTERRUPTED ? INTERRUPTED : error.code === RESOURCE_PAUSED ? RESOURCE_PAUSED : error.code === 'locked' ? LOCKED : error.usage ? 2 : 1);
   }
 }

@@ -60,3 +60,8 @@ Never delete original inputs, verified checkpoints, shared caches or unrelated f
 ## Bounded frame execution (P037.4)
 
 Use the existing renderer with --batch-frames N for resource-limited full-range capture. See [rendering](rendering.md). Recheck resource headroom before each invocation; inspect the JSON progress line and keep exact render settings. Stop on failure, insufficient resources or a non-decreasing remaining-frame count before frames-ready. Run ordinary full render once after frames-ready, with its existing encoding and media validation. The limit is new frames per invocation, not elapsed time or peak RAM. Do not assume a batch estimate covers cumulative disk use.
+
+
+## Cooperative pressure handling (P037.5)
+
+For V3 render work use the optional resource guard described in [rendering](rendering.md), with justified free-memory and free-disk thresholds. Node free memory may differ from Python available memory, so the thresholds are conservative operational policy, not interchangeable calibrated measurements. Exit 76 is a paused attempt, not success; preserve checkpoint and report, inspect current resources, then resume once safe. Batch and completed render evidence record sampled minima, not actual peak workload RAM. Continue separate host/provider profiling and pre-stage checks for narration and sound; no continuous enforcement is implemented for those stages.

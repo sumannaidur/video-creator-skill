@@ -36,6 +36,13 @@ try {
   assert.equal(first.status,'partial');assert.equal(first.rendered,3);assert.equal(first.remainingFrames,7);
   assert.equal(existsSync(join(out,'video.mp4')),false);
   const frame=join(out,'frames','000000.jpg'), original=sha(await readFile(frame));
+  const paused=run(['--batch-frames','3','--min-free-memory-mib','1073741824']);
+  assert.equal(paused.status,76,paused.stderr);
+  const pause=JSON.parse(await readFile(join(out,'resource-pause.json'),'utf8'));
+  assert.equal(pause.status,'paused');
+  assert.equal(pause.resources.pause.phase,'before-browser');
+  assert.equal(sha(await readFile(frame)),original);
+  assert.equal(existsSync(join(out,'render.lock')),false);
   const second=await batch(3);
   assert.equal(second.reused,3);assert.equal(second.rendered,3);assert.equal(second.remainingFrames,4);
   assert.equal(second.configHash,first.configHash);
