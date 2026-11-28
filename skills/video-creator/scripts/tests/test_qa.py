@@ -193,6 +193,41 @@ check("deliverables name the final video, subtitles, sources and supporting arti
 report_md = (P / "qa/delivery-report.md").read_text(encoding="utf-8")
 check("readable delivery report states technical pass and open human gates", "technical PASSED" in report_md and "Human review: **pending**" in report_md)
 
+# Read-only replay: use the same live validators, without rewriting evidence or ledger.
+def project_snapshot():
+    return {p.relative_to(P).as_posix(): digest(p) for p in P.rglob("*") if p.is_file()}
+
+def replay(*extra):
+    return py(S / "qa.py", "replay", P, *ARGS, *extra)
+
+original = project_snapshot()
+replayed = replay()
+replay_doc = json.loads(replayed.stdout) if replayed.returncode == 0 else {}
+check("live QA replay passes without changing any project bytes",
+      replayed.returncode == 0 and replay_doc.get("unchanged") is True
+      and replay_doc.get("report", {}).get("passed") is True
+      and replay_doc.get("purge_authorized") is False and original == project_snapshot(),
+      err=replayed.stderr[-300:])
+wrong = replay("--video", "render/final/video.mp4")
+check("wrong video fails read-only replay without changing project",
+      wrong.returncode == 1 and original == project_snapshot())
+refused = replay("--complete")
+check("replay cannot complete or overwrite delivery records",
+      refused.returncode == 1 and original == project_snapshot())
+# Actual checkpoint quarantine is simulated only inside this temporary integration fixture.
+# Keep the frame outside the project while testing the same live validators.
+frame = next((P / "render/final/frames").glob("*.jpg"))
+held = work / "held-frame.jpg"
+frame.rename(held)
+try:
+    without_frame = project_snapshot()
+    replayed = replay()
+    check("QA replay passes with an unreferenced checkpoint frame absent",
+          replayed.returncode == 0 and without_frame == project_snapshot(),
+          err=replayed.stderr[-300:])
+finally:
+    held.rename(frame)
+
 # Failed: a video that is a project artifact but not the mixed delivery file.
 code, rep, out = qa("--out-dir", "qa/failed", "--video", "render/final/video.mp4")
 fv = rep.get("technical", {}).get("checks", {}).get("final-video", {})
@@ -217,6 +252,10 @@ check("publication readiness needs technical pass plus both explicit approvals",
 
 # Stale: a delivered subtitle file changes -> ledger invalidates visual production, QA blocks, approvals revoked.
 (P / "captions/captions.srt").write_text((P / "captions/captions.srt").read_text(encoding="utf-8") + "\n", encoding="utf-8")
+stale_before = project_snapshot()
+stale_replay = replay()
+check("stale artifact refuses replay without revoking persisted approvals",
+      stale_replay.returncode == 1 and stale_before == project_snapshot())
 code, rep, out = qa("--out-dir", "qa/stale")
 st = {k: v["status"] for k, v in rep.get("technical", {}).get("checks", {}).items()}
 check("changed artifacts make stages and captions stale and revoke approvals", code == 1 and st.get("stage:visual-production") == "stale"

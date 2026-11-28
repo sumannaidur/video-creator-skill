@@ -90,13 +90,14 @@ def load_json(project, path):
         return None
 
 
-def check_stages(project, r):
-    done = run([sys.executable, "-I", SCRIPTS / "project.py", "verify", project])
+def check_stages(project, r, replay=False):
+    done = run([sys.executable, "-I", SCRIPTS / "project.py", "show" if replay else "verify", project])
     if done.returncode:
         r.add("ledger", "failed", done.stderr.strip()[-300:])
         return None
-    data = json.loads((project / "project.json").read_text(encoding="utf-8"))
-    for name in PRE_DELIVERY:
+    data = json.loads(done.stdout) if replay else json.loads((project / "project.json").read_text(encoding="utf-8"))
+    # Replay checks the completed delivery evidence as well as upstream stages.
+    for name in PRE_DELIVERY + (["review-delivery"] if replay else []):
         s = data["stages"][name]
         status = {"completed": "passed", "invalidated": "stale", "failed": "failed", "blocked": "failed"}.get(s["state"], "missing")
         detail = s["state"] + (f": {(s.get('invalidated') or {}).get('reason') or (s.get('failure') or {}).get('reason')}" if s["state"] in ("invalidated", "failed", "blocked") else "")
@@ -126,7 +127,7 @@ def video_md5(path):
 
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["report"])
+    ap.add_argument("command", choices=["report", "replay"])
     ap.add_argument("project")
     for k in ("video", "render-evidence", "preflight", "mix-evidence"):
         ap.add_argument(f"--{k}", required=True)
@@ -134,11 +135,27 @@ def main(argv):
     ap.add_argument("--out-dir", default="qa")
     ap.add_argument("--complete", action="store_true")
     a = ap.parse_args(argv)
+    replay = a.command == "replay"
+    if replay and (a.complete or a.out_dir != "qa"):
+        raise QAError("replay writes only stdout; --complete and custom --out-dir are not allowed")
     project = Path(a.project).resolve()
     if project.is_relative_to(PACKAGE) or not (project / "project.json").is_file():
         raise QAError("give a project folder outside the Skill package")
     r = Report()
-    data = check_stages(project, r)
+    if replay:
+        # This uses the same conservative inventory as cleanup planning. No lock is
+        # acquired here: the project must be offline throughout the replay.
+        sys.path.insert(0, str(SCRIPTS))
+        from artifact_inventory import inventory
+        try:
+            before = inventory(a.project)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise QAError("replay inventory refused: "+str(exc)) from exc
+        if before["issues"] or before["excluded"] or any(Path(f["path"]).name.endswith(".lock") for f in before["files"]):
+            raise QAError("replay requires a quiescent project with no inventory issues, exclusions or writer locks")
+    data = check_stages(project, r, replay=replay)
+    if replay and data is None:
+        raise QAError("read-only ledger reconciliation failed")
     stages = data["stages"] if data else {}
     cfg = data["config"]["effective"] if data else {}
     paths = {k: rel(project, getattr(a, k.replace("-", "_"))) for k in ("video", "render-evidence", "preflight", "mix-evidence")}
@@ -257,7 +274,7 @@ def main(argv):
         if mux.get("sha256") != sha(video):
             problems.append("this MP4 is not the one the mix evidence produced")
         src = mix_dir / mux.get("input", "") if mux.get("input") else None
-        if not (src and src.is_file() and video_md5(src) == video_md5(video)):
+        if not (src and src.is_file() and (source_md5 := video_md5(src)) is not None and source_md5 == video_md5(video)):
             problems.append("video stream not preserved from the rendered MP4 through the mux")
         decode = run(["ffmpeg", "-hide_banner", "-v", "error", "-i", video, "-f", "null", "-"])
         if decode.returncode or decode.stderr.strip():
@@ -315,6 +332,20 @@ def main(argv):
                   publication=dict(status=publication, ready=technical and human == "approved" and publication == "approved",
                                    note="needs technical pass, approved human review (including licensing) and an explicit publication approval"),
                   provenance=provenance, deliverables=deliverables, passed=technical)
+    if replay:
+        try:
+            after = inventory(a.project)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise QAError("post-replay inventory refused: "+str(exc)) from exc
+        if after != before:
+            raise QAError("project changed during replay; no valid replay attestation")
+        # Bind the new result to the exact retained project and explicit QA inputs.
+        # The existing evidence is not overwritten and approval state is not persisted.
+        from cleanup_plan import pin
+        return dict(schema="video-creator.qa-replay", version=1,
+                    project_id=before["project_id"], ledger_sha256=before["ledger_sha256"],
+                    inventory_sha256=pin(before), inputs=paths | {"captions": a.captions},
+                    unchanged=True, report=report, purge_authorized=False), 0 if technical else 1
     out = project / a.out_dir
     out.mkdir(parents=True, exist_ok=True)
     (out / "qa-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
