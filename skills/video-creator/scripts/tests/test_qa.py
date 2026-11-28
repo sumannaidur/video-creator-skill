@@ -25,7 +25,11 @@ ap.add_argument("--retention-lifecycle", action="store_true", help="authorize cl
 ap.add_argument("--editing-benchmark", action="store_true", help="measure actual revision checkpoint reuse and local edit isolation")
 ap.add_argument("--determinism", action="store_true", help="add independent fresh-render RGB controls to editing benchmark")
 ap.add_argument("--capture-probe", action="store_true", help="run bounded capture-order and repeated-capture diagnostics")
+ap.add_argument("--optimized-capture-probe", action="store_true", help="compare single-capture repeated seeks across three independent sessions per mode")
 opts = ap.parse_args()
+if opts.optimized_capture_probe:
+    if opts.retention_lifecycle or opts.capture_probe or opts.determinism: ap.error("optimized probe must run separately")
+    opts.editing_benchmark = True
 if opts.capture_probe:
     if opts.retention_lifecycle: ap.error("--capture-probe cannot combine with retention lifecycle")
     opts.editing_benchmark = True
@@ -513,6 +517,14 @@ if opts.editing_benchmark:
         probe=evidence(work/"capture-probe/capture-probe.json")
         check("capture probe reports eight independent browser sessions",
               len(probe["reports"])==8 and all(r["total"]==125 for r in probe["reports"])
+              and probe["frameReuseAuthorized"] is False)
+    if opts.optimized_capture_probe:
+        node("tests/capture_probe.mjs","--out",work/"optimized-capture-probe","--scale","0.5","--optimized-probe")
+        probe=evidence(work/"optimized-capture-probe/capture-probe.json")
+        check("optimized capture probe covers nine sessions and all within-mode pairs",
+              probe["optimized"] is True and len(probe["reports"])==9
+              and all(r["total"]==125 for r in probe["reports"])
+              and len(probe["comparisons"])==3 and all(len(c["all_pairs"])==3 for c in probe["comparisons"])
               and probe["frameReuseAuthorized"] is False)
     check("editing benchmark preserves parent production",project_snapshot()==parent_before)
     write(work,"editing-benchmark.json",dict(parent=str(P),parent_render_seconds=parent_ev["renderWallSeconds"],
