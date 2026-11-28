@@ -65,3 +65,8 @@ Use the existing renderer with --batch-frames N for resource-limited full-range 
 ## Cooperative pressure handling (P037.5)
 
 For V3 render work use the optional resource guard described in [rendering](rendering.md), with justified free-memory and free-disk thresholds. Node free memory may differ from Python available memory, so the thresholds are conservative operational policy, not interchangeable calibrated measurements. Exit 76 is a paused attempt, not success; preserve checkpoint and report, inspect current resources, then resume once safe. Batch and completed render evidence record sampled minima, not actual peak workload RAM. Continue separate host/provider profiling and pre-stage checks for narration and sound; no continuous enforcement is implemented for those stages.
+
+
+## Quality-preserving memory reductions (P037.6)
+
+The renderer hashes input files in 64 KiB streaming chunks rather than reading complete files for SHA-256. Digest semantics are unchanged. Keyframe captures are still written and hashed in the original order; only the first keyframe matching repeatAt is retained for repeatability comparison, instead of retaining every PNG. These changes reduce avoidable buffer retention but do not establish actual peak RAM savings or faster rendering. Browser memory, checkpoint metadata and other stages are unaffected. Keep all quality gates; validate representative artwork against previous reference keyframes. Renderer source changes still invalidate older checkpoint/preflight identity, so preserve prior evidence in separate output directories. No claimed measured speed or memory improvement until production profiling.

@@ -20,7 +20,7 @@
 //   --options <json>       topic options; --chrome <path> browser; --clean-frames delete checkpoint after validated MP4
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, createReadStream } from 'node:fs';
 import { appendFile, mkdir, open, readFile, readdir, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -32,6 +32,11 @@ import { createResourceGuard } from './lib/resource-guard.mjs';
 export const INTERRUPTED = 75, LOCKED = 3, RESOURCE_PAUSED = 76;
 const here = dirname(fileURLToPath(import.meta.url));
 const hash = buffer => createHash('sha256').update(buffer).digest('hex');
+export async function hashFile(file) {
+  const digest = createHash('sha256');
+  for await (const chunk of createReadStream(file, {highWaterMark: 64 * 1024})) digest.update(chunk);
+  return digest.digest('hex');
+}
 const die = (message, code = 'usage') => { throw Object.assign(new Error(message), {usage: code === 'usage', code}); };
 
 export function parseArgs(argv) {
@@ -186,7 +191,7 @@ export async function configuration({args, backend, audioFile, presentation = nu
     ...(args.captions ? {captions: args.captions, 'captions-loader': fileURLToPath(new URL('./lib/captions.mjs', import.meta.url))} : {}),
     ...Object.fromEntries(backend.sources.map(f => ['backend:' + basename(f), f]))};
   const inputs = {};
-  for (const [key, f] of Object.entries(sources)) inputs[key] = {path: f, sha256: hash(await readFile(f))};
+  for (const [key, f] of Object.entries(sources)) inputs[key] = {path: f, sha256: await hashFile(f)};
   const settings = {style: backend.name, width: args.width, height: args.height, scale: args.scale, fps: args.fps, quality: args.quality,
     options: args.options ?? null, locale: args.locale ?? null, font: args.font ?? null, ...backend.settings,
     ...(args.captions ? {captions: 'artifact'} : args['no-captions'] ? {captions: 'off'} : {}), ...(presentation ? {presentation} : {})};
@@ -205,7 +210,7 @@ export async function render(argv) {
   try { timeline = JSON.parse(await readFile(args.timeline, 'utf8')); } catch { die('Timeline is not valid JSON'); }
   const audioFile = timeline?.audio?.path ? resolve(args.project, timeline.audio.path) : '';
   if (!audioFile || !existsSync(audioFile)) die(`Timeline audio not found relative to --project: ${timeline?.audio?.path}`);
-  if (hash(await readFile(audioFile)) !== timeline.audio.sha256) die('Audio does not match the timeline SHA-256');
+  if (await hashFile(audioFile) !== timeline.audio.sha256) die('Audio does not match the timeline SHA-256');
   const {backend, file: backendFile} = await loadBackend(args);
   // A resolved creative plan is validated (ledger, plan and narration hashes) before anything is rendered.
   const plan = args.plan ? await loadRenderPlan({planFile: args.plan, project: args.project, timelineFile: args.timeline, timeline}) : null;
@@ -279,7 +284,8 @@ export async function render(argv) {
         Object.keys(declarations).some(name => !evidence.checks.keyframes.some(([key]) => key === name)))) {
         throw new Error('Composition declarations must be keyed by existing keyframe names');
       }
-      const pngs = {};
+      // Retain only the first keyframe at repeatAt, matching the existing find() selection.
+      let repeatPng;
       for (const [name, t] of evidence.checks.keyframes) {
         await checkResources('before-keyframe');
         const state = await seek(t);
@@ -294,14 +300,14 @@ export async function render(argv) {
         }
         if (state.outside.length) throw new Error(`Bounds at ${t}: ${state.outside.join(', ')}`);
         const png = await shot();
-        pngs[name] = png;
+        if (t === evidence.checks.repeatAt && repeatPng === undefined) repeatPng = png;
         await writeFile(join(keyDir, `key-${evidence.keyframes.length + 1}-${name}.png`), png);
         evidence.keyframes.push({name, t, shot: state.shot, captionId: state.captionId, transition: state.transition, labels: state.labels, composition, sha256: hash(png)});
       }
       const at = evidence.checks.repeatAt;
       const known = evidence.keyframes.find(k => k.t === at);
       let first, firstPng;
-      if (known) { first = known; firstPng = pngs[known.name]; await seek(seconds); }
+      if (known) { first = known; firstPng = repeatPng; await seek(seconds); }
       else { first = await seek(at); firstPng = await shot(); await seek(seconds); await seek(0); }
       const again = await seek(at), againPng = await shot();
       evidence.repeatability = {seconds: at, sameFrame: hash(firstPng) === hash(againPng), sameLabels: JSON.stringify(first.labels) === JSON.stringify(again.labels)};
