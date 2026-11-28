@@ -22,12 +22,15 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--work", default=str(Path(tempfile.gettempdir()) / "vc-qa-tests"))
 ap.add_argument("--reconstruct", action="store_true", help="also regenerate delivery in a fresh project from retained fixture inputs")
 ap.add_argument("--retention-lifecycle", action="store_true", help="authorize cleanup of generated disposable fixture frames only")
+ap.add_argument("--editing-benchmark", action="store_true", help="measure actual revision checkpoint reuse and local edit isolation")
 opts = ap.parse_args()
 work = Path(opts.work).resolve()
 if opts.retention_lifecycle:
     # Never delete an existing work directory for the destructive integration test.
     work = Path(tempfile.mkdtemp(prefix="vc-retention-"))
     opts.reconstruct = True
+elif opts.editing_benchmark:
+    work = Path(tempfile.mkdtemp(prefix="vc-editing-"))
 else:
     shutil.rmtree(work, ignore_errors=True)
 pkg = work / "installed" / "video-creator"
@@ -143,7 +146,7 @@ def node(script, *args, project=None, topic=None):
     return done
 
 
-node("preflight.mjs", "--out", P / "qa/preflight")
+node("preflight.mjs", "--out", P / "qa/preflight", "--scale", "0.5")
 node("render.mjs", "--out", P / "render/final", "--scale", "0.5", "--name", "video.mp4", "--preflight", "qa/preflight/preflight.json")
 VP = ["render/final/" + evidence(P / "render/final/video-evidence.json")["sourceSnapshot"]["path"], "render/final/video.mp4", "render/final/video-evidence.json", "captions/captions.json", "captions/captions.srt", "captions/captions.vtt", "qa/preflight/preflight.json"]
 py(S / "project.py", "start", P, "visual-production")
@@ -386,6 +389,96 @@ if opts.reconstruct:
           original_unchanged=original == project_snapshot(), technical_pass=rebuilt["passed"],
           media_properties_match=old_video == new_video, fresh_frames=rendered["checkpoint"]["rendered"],
           reused_frames=rendered["checkpoint"]["reused"], synthetic_fixture=True))
+
+# P039.4 actual media benchmark. Both revisions use the production revision
+# workflow, not copied parent ledgers. Keep every output for inspection.
+if opts.editing_benchmark:
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(S))
+    import revision as revisions
+    import revision_compare as comparison
+    import revision_seed as seeding
+    import shot_isolation as isolation
+    import time
+    inv=comparison.inv
+    parent_before=project_snapshot()
+    parent_ev=evidence(P/"render/final/video-evidence.json")
+    parent_inventory=inv.inventory(P)
+    dest=work/"editing-revisions";dest.mkdir()
+    benchmark={}
+    for label,kinds,shots in (("unchanged",["sound"],[]),("local",["artwork"],["close"])):
+        started=time.perf_counter()
+        request=dict(schema="video-creator.edit-request",version=1,
+            parent_inventory_sha256=comparison.pin(parent_inventory),qa="qa/qa-report.json",
+            render_evidence="render/final/video-evidence.json",kinds=kinds,shots=shots,shared_or_timing_change=False)
+        impact=comparison.analyze(P,request)
+        created=revisions.create_revision(P,request,impact,comparison.pin(impact),dest)
+        q=Path(created["project"])
+        topic=q/"source/topic.js";topic.parent.mkdir()
+        source=TOPIC.read_text(encoding="utf-8")
+        if label=="local":
+            assert source.count("#59758D")==1
+            source=source.replace("#59758D","#A04B65")
+        topic.write_text(source,encoding="utf-8",newline="")
+        # Preserve exact original bytes for unchanged topic (including line endings).
+        if label=="unchanged":shutil.copyfile(TOPIC,topic)
+        if not (q/"plan/creative-plan.json").exists():
+            (q/"plan").mkdir(exist_ok=True)
+            shutil.copyfile(P/"plan/creative-plan.json",q/"plan/creative-plan.json")
+        done=py(S/"plan.py","resolve",q);assert done.returncode==0,done.stderr
+        done=py(S/"captions.py","build",q);assert done.returncode==0,done.stderr
+        node("preflight.mjs","--out",q/"qa/preflight","--scale","0.5",project=q,topic=topic)
+        pre="qa/preflight/preflight.json"
+        out=q/"render/final";out.mkdir(parents=True)
+        # Capture report before creating any checkpoint files.
+        report=comparison.compare(P,q,pre)
+        write(work,label+"-comparison.json",report)
+        seed_start=time.perf_counter()
+        seed=seeding.seed(P,q,pre,comparison.pin(report),"render/final")
+        seed_seconds=time.perf_counter()-seed_start
+        write(work,label+"-seed.json",seed)
+        render_start=time.perf_counter()
+        node("render.mjs","--out",out,"--scale","0.5","--name","video.mp4","--preflight",pre,project=q,topic=topic)
+        render_seconds=time.perf_counter()-render_start
+        ev=evidence(out/"video-evidence.json")
+        if label=="local":
+            audit=isolation.audit(P,q,pre,"render/final/video-evidence.json")
+            write(work,"local-isolation.json",audit)
+            check("actual local edit falls back without cross-configuration reuse",
+                  seed["status"]=="full-render-required" and ev["checkpoint"]["reused"]==0)
+            # A failed isolation observation is evidence, not a broken audit.
+            check("actual isolation audit reports measured outcome without authorizing reuse",
+                  audit["status"] in ("isolation-observed","isolation-not-established","full-render-required")
+                  and audit["frame_reuse_authorized"] is False, outcome=audit["status"])
+        else:
+            check("actual identical configuration checkpoint reuse",
+                  seed["status"]=="seeded" and ev["checkpoint"]["reused"]==parent_ev["frames"]
+                  and ev["checkpoint"]["rendered"]==0, seed=seed,checkpoint=ev["checkpoint"])
+        done=py(S/"project.py","start",q,"visual-production");assert done.returncode==0,done.stderr
+        outputs=[q/f for f in VP if not f.startswith("render/final/source-snapshots/")]
+        outputs.extend([out/ev["sourceSnapshot"]["path"],topic])
+        done=py(S/"project.py","complete",q,"visual-production",
+                *sum((["--output",f] for f in outputs),[]),"--evidence",q/pre)
+        assert done.returncode==0,done.stderr
+        (q/"audio").mkdir(exist_ok=True)
+        shutil.copyfile(P/"audio/mix-spec.json",q/"audio/mix-spec.json")
+        done=py(S/"audio/mix_audio.py",q/"audio/mix-spec.json");assert done.returncode==0,done.stderr
+        done=py(S/"project.py","start",q,"sound");assert done.returncode==0,done.stderr
+        done=py(S/"project.py","complete",q,"sound","--output",q/"audio/mix.wav",
+                "--output",q/"audio/final.mp4","--evidence",q/"audio/mix.evidence.json")
+        assert done.returncode==0,done.stderr
+        done=py(S/"qa.py","report",q,*ARGS,"--complete")
+        qa_doc=evidence(q/"qa/qa-report.json")
+        check(label+" revision passes live delivery QA without inherited approvals",
+              done.returncode==0 and qa_doc["passed"] and qa_doc["human_review"]["status"]=="pending"
+              and not qa_doc["publication"]["ready"],blocking=qa_doc["technical"]["blocking"])
+        benchmark[label]=dict(project=str(q),seed=seed,checkpoint=ev["checkpoint"],
+            seed_seconds=seed_seconds,render_seconds=render_seconds,total_seconds=time.perf_counter()-started,
+            project_bytes=inv.inventory(q)["total_bytes"],technical_pass=qa_doc["passed"])
+    check("editing benchmark preserves parent production",project_snapshot()==parent_before)
+    write(work,"editing-benchmark.json",dict(parent=str(P),parent_render_seconds=parent_ev["renderWallSeconds"],
+          parent_bytes=parent_inventory["total_bytes"],revisions=benchmark,parent_unchanged=project_snapshot()==parent_before,
+          synthetic_fixture=True,localized_reuse_implemented=False))
 
 # Failed: a video that is a project artifact but not the mixed delivery file.
 code, rep, out = qa("--out-dir", "qa/failed", "--video", "render/final/video.mp4")
