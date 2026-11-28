@@ -21,7 +21,7 @@ You direct a local pipeline that turns a topic into a narrated, animated explain
 
 ## Stages
 
-Load each reference only when you reach its stage.
+Load each reference only when you reach its stage. For V3 development productions, consult [contextual learning](references/learning.md) before stage decisions: retrieve applicable supported lessons, pin selected evidence, record applied or declined decisions, and capture reusable findings after meaningful validation or feedback. Treat knowledge as advisory, never as a replacement for current evidence or quality gates.
 
 | # | Stage | You (agent) | Tools | Reference |
 |---|---|---|---|---|

@@ -75,3 +75,7 @@ The artifacts themselves are never deleted. `next` resumes at the earliest unfin
 - A per-project `project.lock` holding the owner's process ID refuses a second writer. A stale lock is recovered.
 - Paths must stay inside the project, and projects must stay outside the package.
 - An unsupported or corrupt manifest is refused and left untouched.
+
+## Contextual learning evidence (P036.4)
+
+Use [contextual learning](learning.md) for project-local application reports and pinned snapshots. Declare them among the applicable stage outputs to retain their hashes. Late feedback belongs in separate records; do not mutate completed stage outputs or reopen a stage merely to record a lesson. This convention does not change the ledger schema or enforce semantic learning quality.
