@@ -76,13 +76,57 @@ def claims_from_research(project, data):
     return ids
 
 
+def speaker_routes(script, default):
+    """Resolve explicit project-local speaker identities; legacy scripts use one route."""
+    if "speakers" not in script:
+        if any(isinstance(seg, dict) and "speaker" in seg for seg in script["segments"]):
+            raise StageError("invalid-dialogue", "speaker declarations required")
+        return {}
+    if len(script["segments"]) < 2:
+        raise StageError("invalid-dialogue", "dialogue needs at least two segments")
+    speakers = script["speakers"]
+    if not isinstance(speakers, dict) or not 1 <= len(speakers) <= 16:
+        raise StageError("invalid-dialogue", "speakers must contain 1..16 identities")
+    routes, used = {}, set()
+    for sid, spec in speakers.items():
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}", sid) or not isinstance(spec, dict) or set(spec) != {"provider", "voice"}:
+            raise StageError("invalid-dialogue", "speaker requires a stable id, provider and voice")
+        provider, voice = spec["provider"], spec["voice"]
+        if not isinstance(provider, str) or not isinstance(voice, str) or provider == "auto" or voice == "auto":
+            raise StageError("invalid-dialogue", "speaker routes must be explicit")
+        try:
+            route(provider, default["locale"], voice)
+        except NarrationError as error:
+            raise StageError(error.code, str(error).split("] ", 1)[-1]) from None
+        if (provider, voice) in used:
+            raise StageError("invalid-dialogue", "distinct speakers require distinct supported voice routes")
+        used.add((provider, voice))
+        routes[sid] = dict(provider=provider, voice=voice, locale=default["locale"])
+    for seg in script["segments"]:
+        if not isinstance(seg, dict) or not isinstance(seg.get("speaker"), str) or seg["speaker"] not in routes:
+            raise StageError("invalid-dialogue", "every dialogue segment needs a declared speaker")
+    return routes
+
+
+def speaker_turns(script, routes, combined):
+    """Sample-exact speaking windows derived from the combined audio, not text estimates."""
+    if not routes:
+        return []
+    segments = combined.get("segments", [])
+    if [m["id"] for m in segments] != [seg["id"] for seg in script["segments"]]:
+        raise StageError("invalid-dialogue", "combined segment order differs from script")
+    return [dict(segment=seg["id"], speaker=seg["speaker"], **routes[seg["speaker"]],
+                 start=m["offset_samples"], end=m["offset_samples"] + m["sample_count"])
+            for seg, m in zip(script["segments"], segments)]
+
+
 def validate_script(project, data, cfg, script_path):
     """Structural, locale, claim-reference and provider-limit validation. Returns (script, entry, locale_route)."""
     try:
         script = json.loads(script_path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as error:
         raise StageError("invalid-script", f"cannot read script JSON: {error}") from None
-    if script.get("schema") != SCHEMA or script.get("version") != VERSION:
+    if not isinstance(script, dict) or script.get("schema") != SCHEMA or script.get("version") != VERSION:
         raise StageError("invalid-script", f"expected schema {SCHEMA} v{VERSION}")
     locale, provider, voice = cfg.get("locale"), (cfg.get("narration") or {}).get("provider"), (cfg.get("narration") or {}).get("voice")
     if not locale:
@@ -99,10 +143,16 @@ def validate_script(project, data, cfg, script_path):
     if not isinstance(segments, list) or not segments:
         raise StageError("invalid-script", "segments must be a non-empty list")
     known_claims = claims_from_research(project, data)
-    limit = (entry.get("segment_limits") or {}).get("max_chars")
+    default = dict(provider=provider, voice=voice, locale=locale)
+    speakers = speaker_routes(script, default)
     seen = set()
     for i, seg in enumerate(segments):
+        if not isinstance(seg, dict):
+            raise StageError("invalid-script", f"segment {i} must be an object")
         where = f"segment {i} ({seg.get('id')})"
+        selected = speakers[seg["speaker"]] if speakers else default
+        selected_entry, _ = route(selected["provider"], locale, selected["voice"])
+        limit = (selected_entry.get("segment_limits") or {}).get("max_chars")
         if not isinstance(seg.get("id"), str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}", seg["id"]) or seg["id"] in seen:
             raise StageError("invalid-script", f"{where}: id must be unique, 1-32 letters/digits/'-'/'_'")
         seen.add(seg["id"])
@@ -112,7 +162,7 @@ def validate_script(project, data, cfg, script_path):
         if not isinstance(text, str) or not " ".join(text.split()):
             raise StageError("invalid-script", f"{where}: text is empty")
         if limit and len(" ".join(text.split())) > limit:
-            raise StageError("segment-too-long", f"{where}: {len(text)} characters exceeds the {provider} limit of {limit} ({entry['segment_limits'].get('reason')}); split it")
+            raise StageError("segment-too-long", f"{where}: {len(text)} characters exceeds the {selected['provider']} limit of {limit} ({selected_entry['segment_limits'].get('reason')}); split it")
         unknown = [c for c in seg.get("claims", []) if c not in known_claims]
         if unknown:
             raise StageError("unknown-claim", f"{where}: claims not in the research ledger: {unknown}")
@@ -173,26 +223,32 @@ def run(a):
     if sstage["state"] != "completed" or not any(o["path"] == Path(script_rel).as_posix() and o["sha256"] == sha(script_path) for o in sstage["outputs"] if script_path.exists()):
         raise StageError("script-not-verified", f"{script_rel} must be a verified output of the completed script stage")
     script, entry, r = validate_script(project, data, cfg, script_path)
-    runtimes = launchers.discover([r["provider"]], dict(x.split("=", 1) for x in a.runtime))
-    if r["provider"] not in runtimes:
-        raise StageError("missing-runtime", f"no runtime file for {r['provider']}: create {launchers.runtime_dir() / (r['provider'] + '.json')} or pass --runtime {r['provider']}=<runtime.json>")
+    speakers = speaker_routes(script, r)
+    providers = sorted({speakers[seg["speaker"]]["provider"] for seg in script["segments"]} if speakers else {r["provider"]})
+    runtimes = launchers.discover(providers, dict(x.split("=", 1) for x in a.runtime))
+    for provider in providers:
+        if provider not in runtimes:
+            raise StageError("missing-runtime", f"no runtime file for {provider}: create {launchers.runtime_dir() / (provider + '.json')} or pass --runtime {provider}=<runtime.json>")
     nstage = data["stages"]["narration"]
     with RunnerLock(project) as lock:
         if nstage["state"] != "running":
             ledger(project, "start", "narration")
         segs_dir = project / "narration" / "segments"; segs_dir.mkdir(parents=True, exist_ok=True)
         report = dict(run_at=now(), provider=r["provider"], voice=r["voice"], locale=r["locale"], segments=[])
+        if speakers:
+            report["speakers"] = speakers
         for seg in script["segments"]:
+            selected = speakers[seg["speaker"]] if speakers else r
             text = " ".join(seg["text"].split())
-            key = hashlib.sha256(json.dumps([text, r["locale"], r["provider"], r["voice"]], ensure_ascii=False).encode()).hexdigest()[:10]
+            key = hashlib.sha256(json.dumps([text, selected["locale"], selected["provider"], selected["voice"]], ensure_ascii=False).encode()).hexdigest()[:10]
             name = f"{seg['id']}-{key}"
             item = segment_ok(project, name)
             reused = item is not None
             if not reused:
                 text_file = segs_dir / f"{name}.txt"
                 text_file.write_text(text + "\n", encoding="utf-8")
-                proc = subprocess.Popen([sys.executable, "-I", str(HERE / "narrate.py"), "synth", "--project", str(project), "--provider", r["provider"],
-                                         "--locale", r["locale"], "--voice", r["voice"], "--runtime", runtimes[r["provider"]],
+                proc = subprocess.Popen([sys.executable, "-I", str(HERE / "narrate.py"), "synth", "--project", str(project), "--provider", selected["provider"],
+                                         "--locale", selected["locale"], "--voice", selected["voice"], "--runtime", runtimes[selected["provider"]],
                                          "--text-file", text_file.relative_to(project).as_posix(), "--id", name, "--out-dir", "narration/segments"],
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
                 lock.child(proc.pid)
@@ -206,6 +262,8 @@ def run(a):
             report["segments"].append(dict(id=seg["id"], role=seg["role"], file=name, reused=reused, chars=len(text),
                                            seconds=round(item["audio"]["sample_count"] / rate, 3), words=len(words),
                                            words_mapped=sum(1 for w in words if w["source"]), sha256=item["audio"]["sha256"], run_id=item["run_id"]))
+            if speakers:
+                report["segments"][-1].update(speaker=seg["speaker"], **selected)
         # Combine (reused when the same segment set and gap were already combined and still validate).
         combo = hashlib.sha256(json.dumps([[s["file"], s["sha256"]] for s in report["segments"]] + [a.gap_ms]).encode()).hexdigest()[:10]
         out_wav, out_tl = f"narration/narration-{combo}.wav", f"narration/narration-{combo}.timeline.json"
@@ -218,6 +276,9 @@ def run(a):
                 ledger(project, "fail", "narration", "--reason", f"combining failed: {done.stderr.strip()[-300:]}")
                 raise StageError("combine-failed", done.stderr.strip()[-300:])
             combined = json.loads((project / out_tl).read_text(encoding="utf-8")); validate_timeline(combined, project); report["combined_reused"] = False
+        if speakers:
+            report["speaker_turns"] = speaker_turns(script, speakers, combined)
+            report["speaker_turn_sample_rate"] = combined["audio"]["sample_rate"]
         # Duration against the configured target; revision hints, never speed changes.
         measured = combined["audio"]["sample_count"] / combined["audio"]["sample_rate"]
         target = cfg.get("duration_seconds")
@@ -278,7 +339,7 @@ def main(argv):
     if a.command == "validate":
         data, cfg = load_project(project)
         script, entry, r = validate_script(project, data, cfg, project / a.script)
-        return dict(valid=True, segments=len(script["segments"]), **r), 0
+        return dict(valid=True, segments=len(script["segments"]), speakers=speaker_routes(script, r), **r), 0
     return run(a)
 
 
