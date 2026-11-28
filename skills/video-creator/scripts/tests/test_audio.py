@@ -183,6 +183,52 @@ r = py(audio / "mix_audio.py", project / "bad-foley.json")
 check("duplicate action event rejected before rendering", r.returncode != 0 and "unique" in r.stderr
       and not (project / "audio/bad-foley.wav").exists())
 
+# P035.5: editable narrative score, deterministic synthesis and legacy mixer integration.
+score = {"schema": "video-creator.score", "version": 1, "seconds": 9, "sections": [
+    {"start": 0, "end": 3, "intent": "curiosity", "intensity": .35, "notes": [
+        {"at": 0, "duration": 3, "instrument": "pad", "midi": 60}]},
+    {"start": 3, "end": 6, "intent": "build", "intensity": .8, "notes": [
+        {"at": 0, "duration": 3, "instrument": "pad", "midi": 64},
+        {"at": 0, "duration": 3, "instrument": "bass", "midi": 48},
+        {"at": .5, "duration": .4, "instrument": "pulse", "midi": 48}]},
+    {"start": 6, "end": 9, "intent": "resolution", "intensity": .4, "notes": [
+        {"at": 0, "duration": 3, "instrument": "pad", "midi": 60},
+        {"at": 1, "duration": 1, "instrument": "pluck", "midi": 72}]}]}
+(project / "score.json").write_text(json.dumps(score), encoding="utf-8")
+score_dir = project / "audio/score"
+r = py(audio / "compose_music.py", project / "score.json", score_dir)
+r2 = py(audio / "compose_music.py", project / "score.json", project / "audio/score-repeat")
+entry = json.loads((score_dir / "assets-manifest.json").read_text(encoding="utf-8"))["assets"]["cinematic-score"] if r.returncode == 0 else {}
+check("original score exact duration and deterministic asset provenance", r.returncode == r2.returncode == 0
+      and entry.get("sample_count") == 432000 and entry.get("clipped_samples") == 0
+      and entry.get("score_sha256") == sha(project / "score.json")
+      and entry.get("sha256") == sha(score_dir / "cinematic-score.wav") == sha(project / "audio/score-repeat/cinematic-score.wav"), err=r.stderr[-300:])
+if entry:
+    with wave.open(str(score_dir / "cinematic-score.wav"), "rb") as w:
+        samples = array.array("h", w.readframes(w.getnframes()))
+    if sys.byteorder != "little":
+        samples.byteswap()
+    def section_rms(lo, hi):
+        v = samples[lo*96000:hi*96000]
+        return (sum(x*x for x in v)/len(v))**.5
+    check("score intensity follows authored narrative and ends at zero",
+          section_rms(3,6) > 1.5*section_rms(0,3) > 0 and section_rms(6,9) < section_rms(3,6)
+          and samples[0] == samples[1] == samples[-1] == samples[-2] == 0)
+else:
+    check("score intensity follows authored narrative and ends at zero", False)
+music_spec = only | {"manifest": "audio/score/assets-manifest.json", "music": {
+    "file": "audio/score/cinematic-score.wav", "gain_db": -12, "fade_in": .2, "fade_out": .3,
+    "duck": {"threshold": .03, "ratio": 8, "attack_ms": 30, "release_ms": 600}},
+    "output": "audio/score-mix.wav"}
+(project / "score-mix.json").write_text(json.dumps(music_spec), encoding="utf-8")
+r = py(audio / "mix_audio.py", project / "score-mix.json")
+check("narrative score passes existing mix gates", r.returncode == 0, err=r.stderr[-300:], out=r.stdout[-300:])
+score["sections"][1]["notes"][0]["duration"] = 4
+(project / "bad-score.json").write_text(json.dumps(score), encoding="utf-8")
+r = py(audio / "compose_music.py", project / "bad-score.json", project / "audio/bad-score")
+check("invalid out-of-section note rejected before synthesis", r.returncode != 0 and "note outside section" in r.stderr
+      and not (project / "audio/bad-score").exists())
+
 # 8. Regression: the packaged mixer reproduces the accepted P013 flight mix byte for byte (audio only, no video). Repository only.
 flights = repo / "experiments/E10/p013-flights"
 def p013_missing():
