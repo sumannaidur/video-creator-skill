@@ -65,6 +65,28 @@ class InventoryTests(unittest.TestCase):
         for p in ("audio/mix.wav","audio/mix.bed.wav","audio/render.mp4"):
             self.assertIn("verification-dependency",next(f for f in report["files"] if f["path"]==p)["classes"])
 
+    def test_mixer_sibling_reference(self):
+        self.write("audio/mix.wav",b"mixed")
+        self.write("render/final/video.mp4",b"video")
+        self.write("audio/mix.evidence.json",json.dumps({
+            "output":{"path":"mix.wav"},"video":{"input":"../render/final/video.mp4"}}).encode())
+        self.output("sound","audio/mix.evidence.json")
+        self.save()
+        report=m.inventory(self.root)
+        self.assertEqual(report["issues"],[])
+        item=next(f for f in report["files"] if f["path"]=="render/final/video.mp4")
+        self.assertIn("verification-dependency",item["classes"])
+
+    def test_mixer_escape_blocked(self):
+        self.write("audio/mix.wav",b"mixed")
+        self.write("audio/mix.evidence.json",json.dumps({
+            "output":{"path":"mix.wav"},"video":{"input":"../../outside.mp4"}}).encode())
+        self.output("sound","audio/mix.evidence.json")
+        self.save()
+        report=m.inventory(self.root)
+        self.assertTrue(any(x["reason"]=="unsafe or unresolved mixer input" for x in report["issues"]))
+        self.assertFalse(report["cleanup_authorized"])
+
     def test_missing_reference(self):
         self.ledger["stages"]["research"]["declared_inputs"]=[["missing.txt","0"*64]]
         self.save()

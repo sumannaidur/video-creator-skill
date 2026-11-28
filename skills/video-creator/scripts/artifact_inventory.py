@@ -31,6 +31,30 @@ def linked(info):
     return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & 0x400)
 
 
+def spec_relative(root, base, value):
+    """Resolve mixer spec-relative references within the project, without following links.
+    Unlike ledger paths, mixer references may legitimately use parent components.
+    """
+    if not isinstance(value, str) or not value or "\\" in value or ":" in value:
+        raise ValueError("unsafe mixer reference")
+    parts = [] if base == PurePosixPath(".") else portable(base.as_posix()).split("/")
+    components = value.split("/")
+    for index, part in enumerate(components):
+        if part == "..":
+            if not parts:
+                raise ValueError("mixer reference escapes project")
+            parts.pop()
+        else:
+            portable(part)
+            parts.append(part)
+        # Check intermediate directories before accepting a later parent traversal.
+        if index < len(components)-1 and parts:
+            info = (root.joinpath(*parts)).lstat()
+            if linked(info) or not stat.S_ISDIR(info.st_mode):
+                raise ValueError("unsafe mixer reference directory")
+    return portable("/".join(parts))
+
+
 def digest(path):
     before = path.lstat()
     if linked(before) or not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
@@ -183,13 +207,16 @@ def inventory(project):
             for _ in PurePosixPath(output).parent.parts:
                 base = base.parent
             def joined(value):
-                return portable((base / portable(value)).as_posix())
+                return spec_relative(root, base, value)
             mixed = joined(output)
             protect(mixed, "verification-dependency", rel+":mixed", data["output"].get("sha256"), "sound")
             bed = str(PurePosixPath(mixed).with_suffix(".bed.wav"))
             if bed in files:
                 protect(bed, "verification-dependency", rel+":bed", stage="sound")
-            protect(joined(data["video"]["input"]), "verification-dependency", rel+":pre-mux", stage="sound")
+            try:
+                protect(joined(data["video"]["input"]), "verification-dependency", rel+":pre-mux", stage="sound")
+            except (ValueError, OSError) as exc:
+                issues.append(dict(reason="unsafe or unresolved mixer input", path=rel, detail=str(exc)))
     for rel, references in sorted(refs.items()):
         item = files.get(rel)
         if item is None:
