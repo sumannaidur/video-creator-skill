@@ -57,7 +57,7 @@ def create_revision(parent,request,proposal,authorization,destination):
         if not s["outputs"] or not s.get("validation") or s["validation"].get("passed") is not True:
             raise ValueError("stage lacks verified evidence: "+stage)
         for o in s["outputs"]:select(o["path"],o["sha256"])
-        for rel,sha in s.get("declared_inputs",[]):select(rel,sha)
+        for rel,input_sha in s.get("declared_inputs",[]):select(rel,input_sha)
         v=s["validation"]
         select(v["evidence"],v["evidence_sha256"])
         if not ledger.evidence_passed(parent/v["evidence"]):

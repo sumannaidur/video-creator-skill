@@ -27,7 +27,9 @@ ap.add_argument("--determinism", action="store_true", help="add independent fres
 ap.add_argument("--capture-probe", action="store_true", help="run bounded capture-order and repeated-capture diagnostics")
 ap.add_argument("--optimized-capture-probe", action="store_true", help="compare single-capture repeated seeks across three independent sessions per mode")
 ap.add_argument("--production-determinism", action="store_true", help="actual renderer triple-seek controls and localized artwork comparison")
+ap.add_argument("--reference-migration", action="store_true", help="verify localized migration against a fresh full reference")
 opts = ap.parse_args()
+if opts.reference_migration: opts.production_determinism = True
 if opts.production_determinism:
     if opts.retention_lifecycle or opts.capture_probe or opts.determinism or opts.optimized_capture_probe or opts.reconstruct:
         ap.error("production determinism must run separately")
@@ -567,6 +569,41 @@ if opts.editing_benchmark:
             parent_render_seconds=parent_ev["renderWallSeconds"],local_render_seconds=benchmark["local"]["render_seconds"],
             exact_control_repeatability=all(not p["changed_before"] and not p["changed_after"] for k,p in pairs.items() if "local" not in k),
             frame_reuse_authorized=False))
+    if opts.reference_migration:
+        import reference_migration as migration
+        q=Path(benchmark["local"]["project"])
+        pre="qa/preflight/preflight.json";ref="render/final/video-evidence.json"
+        proof=isolation.audit(P,q,pre,ref)
+        if proof["status"]!="isolation-observed":
+            write(work,"reference-migration.json",dict(status="refused",proof=proof))
+            check("reference migration requires observed isolation",False,outcome=proof["status"])
+        else:
+            out=q/"render/migrated";out.mkdir()
+            proof=isolation.audit(P,q,pre,ref)
+            auth=comparison.pin(proof)
+            ref_before=project_snapshot(q)
+            try:
+                migration.migrate(P,q,pre,ref,"invalid","render/migrated")
+                refused=False
+            except ValueError:refused=True
+            check("reference migration rejects wrong authorization",refused and not (out/"frames").exists())
+            t=time.perf_counter()
+            seeded=migration.migrate(P,q,pre,ref,auth,"render/migrated")
+            seed_seconds=time.perf_counter()-t
+            node("render.mjs","--out",out,"--scale","0.5","--name","video.mp4","--preflight",pre,
+                 project=q,topic=q/"source/topic.js")
+            ev=evidence(out/"video-evidence.json")
+            diffs=differences(q/"render/final/frames",out/"frames")
+            check("reference migration reuses 76 frames and regenerates 49",
+                  seeded["copied_frames"]==76 and ev["checkpoint"]["reused"]==76 and ev["checkpoint"]["rendered"]==49)
+            check("migrated render equals independent reference JPEG sequence",
+                  not diffs and ev["failures"]==[],differences=diffs)
+            after=project_snapshot(q)
+            check("migration preserves every existing reference artifact",
+                  all(after.get(k)==v for k,v in ref_before.items()))
+            write(work,"reference-migration.json",dict(status="tested",seed=seeded,checkpoint=ev["checkpoint"],
+                seed_seconds=seed_seconds,render_seconds=ev["renderWallSeconds"],reference_render_seconds=benchmark["local"]["render_seconds"],
+                differences=diffs,reference_required=True,net_render_savings_established=False))
     check("editing benchmark preserves parent production",project_snapshot()==parent_before)
     write(work,"editing-benchmark.json",dict(parent=str(P),parent_render_seconds=parent_ev["renderWallSeconds"],
           parent_bytes=parent_inventory["total_bytes"],revisions=benchmark,parent_unchanged=project_snapshot()==parent_before,
