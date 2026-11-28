@@ -1,0 +1,5 @@
+# Artifact inventory (P038.2)
+
+Run `python -I scripts/artifact_inventory.py <project>` for deterministic JSON on stdout. Use only an initialized project root, with writers stopped. This does not run mutating ledger reconciliation. Every scanned regular file is hashed in 64 KiB chunks. Known ledger references and selected narration/mix QA dependencies are protected; unknown files remain protected. Links, reparse points, hardlinks and nonportable entries are excluded and reported. The scan is capped at 50,000 entries and evidence JSON at 16 MiB. Exit 0 means inventory generated, not that references are valid or cleanup is safe; inspect issues and exclusions. Exit 1 means refused.
+
+This first slice does not discover all producer manifests, render/caption dependencies or external registry references. It does not classify any file as removable. It is not a concurrent filesystem snapshot or a deletion authority. No files are written or removed by the tool. Keep reports outside the scanned root while collecting them, then retain as project evidence if desired.
