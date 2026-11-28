@@ -440,3 +440,33 @@ assert.throws(()=>limbContour([[0,0],[0,0],[0,20]],{widths:[1,1,1]}),/coincident
 assert.throws(()=>limbContour([[0,0],[0,20],[0,0]],{widths:[1,1,1]}),/extreme fold/);
 assert.throws(()=>limbContour([[0,0],[0,20],[0,40]],{widths:[1,0,1]}),/positive/);
 console.log('Paper connected articulated limb contours: passed');
+
+const speechPerformance=sandbox.paperKit.art.speechPerformance;
+const speechTimeline={version:1,unit:'sample',audio:{sample_rate:1000,sample_count:1000},segments:[{id:'a',offset_samples:0,sample_count:400},{id:'b',offset_samples:500,sample_count:500}],records:[
+  {kind:'phoneme',label:'a',start:0,end:100,source:'native_model',segment:'a'},
+  {kind:'phoneme',label:'m',start:100,end:200,source:'native_model',segment:'a'},
+  {kind:'phoneme',label:'uː',start:200,end:300,source:'native_model',segment:'a'},
+  {kind:'phoneme',label:'<42>',start:300,end:400,source:'native_model',segment:'a'},
+  {kind:'phoneme',label:'i',start:500,end:700,source:'native_model',segment:'b'},
+  {kind:'phoneme',label:'f',start:700,end:900,source:'native_model',segment:'b'},
+  {kind:'pause',start:550,end:600,source:'audio_boundary'}
+]};
+const turns=[{segment:'a',speaker:'guide',start:0,end:400},{segment:'b',speaker:'visitor',start:500,end:1000}];
+const guide=speechPerformance({timeline:speechTimeline,turns,speaker:'guide'});
+const visitor=speechPerformance({timeline:speechTimeline,turns,speaker:'visitor'});
+close(guide.at(.05).mouthOpen,.9);close(guide.at(.15).mouthOpen,0);
+close(guide.at(.25).mouthRound,.95);close(guide.at(.35).mouthOpen,0);
+assert.equal(guide.at(.35).viseme,'unknown');assert.equal(guide.coverage.mapped,3);
+assert.equal(guide.coverage.unknown[0],'<42>');
+close(guide.at(.45).mouthOpen,0);close(guide.at(.65).mouthOpen,0);
+close(visitor.at(.05).mouthOpen,0);close(visitor.at(.575).mouthOpen,0);
+close(visitor.at(.65).mouthWide,.85);close(visitor.at(.8).mouthTeeth,1);
+close(guide.at(0).mouthOpen,0);close(guide.at(.1).mouthOpen,0);
+const speaking=guide.at(.05,{smile:.7,gazeX:.4,lidLeft:.3,mouthOpen:.2});
+close(speaking.smile,.7);close(speaking.gazeX,.4);close(speaking.lidLeft,.3);
+const remembered=JSON.stringify(guide.at(.025));guide.at(.99);assert.equal(JSON.stringify(guide.at(.025)),remembered);
+assert.throws(()=>speechPerformance({timeline:speechTimeline,turns,speaker:'missing'}),/unknown speaker/);
+assert.throws(()=>speechPerformance({timeline:{...speechTimeline,records:[]}}),/missing speaker phoneme/);
+assert.throws(()=>speechPerformance({timeline:speechTimeline,turns:[{...turns[0],end:401},turns[1]],speaker:'guide'}),/invalid speaker turn/);
+assert.throws(()=>speechPerformance({timeline:{...speechTimeline,records:[{...speechTimeline.records[0],source:'estimated'}]}}),/unsupported phoneme timing/);
+console.log('Paper speaker-specific model-timed mouth shapes: passed');

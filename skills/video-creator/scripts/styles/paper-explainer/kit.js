@@ -907,6 +907,86 @@
   };
 
 
+
+  // Model-timed, deliberately approximate visemes, evaluated on the combined sample clock.
+  const speechPerformance = ({timeline,turns,speaker,blendMs=25}={})=>{
+    const audio=timeline?.audio,rate=audio?.sample_rate,count=audio?.sample_count;
+    if(timeline?.version!==1||timeline.unit!=='sample'||!Number.isSafeInteger(rate)||rate<=0||!Number.isSafeInteger(count)||count<=0||!Array.isArray(timeline.records))
+      fail('speechPerformance invalid sample timeline');
+    num(blendMs,'speechPerformance blend');
+    if(blendMs<0||blendMs>100) fail('speechPerformance blend outside 0..100 ms');
+    const fade=blendMs*rate/1000;
+    const interval=r=>Number.isSafeInteger(r.start)&&Number.isSafeInteger(r.end)&&r.start>=0&&r.start<r.end&&r.end<=count;
+    let windows;
+    if(turns===undefined){
+      if(speaker!==undefined) fail('speechPerformance speaker needs turns');
+      windows=[{start:0,end:count}];
+    }else{
+      if(!Array.isArray(turns)||!turns.length||typeof speaker!=='string'||!speaker) fail('speechPerformance invalid speaker turns');
+      let end=0;
+      const segments=timeline.segments;
+      if(!Array.isArray(segments)||segments.length!==turns.length) fail('speechPerformance turns must match combined segments');
+      for(const [i,w] of turns.entries()){
+        const m=segments[i];
+        if(!w||!interval(w)||w.start<end||typeof w.speaker!=='string'||!w.speaker||w.segment!==m.id||w.start!==m.offset_samples||w.end!==m.offset_samples+m.sample_count)
+          fail('speechPerformance invalid speaker turn');
+        end=w.end;
+      }
+      windows=turns.filter(w=>w.speaker===speaker).map(w=>({start:w.start,end:w.end,segment:w.segment}));
+      if(!windows.length) fail('speechPerformance unknown speaker');
+    }
+    const shapes={rest:[0,0,0,0],closed:[0,0,0,0],open:[.9,.12,.1,0],wide:[.38,0,.85,.15],round:[.55,.95,0,0],teeth:[.15,0,.35,1],consonant:[.25,.1,.2,.15]};
+    // IPA-oriented coarse mapping, not a language-specific articulatory model.
+    const classify=label=>{
+      const s=label.normalize('NFD').replace(/[\u0300-\u036fːˑʰʱˈˌ]/gu,'');
+      if(!s||/^[\s.,!?;:।॥\-]+$/u.test(s)) return 'rest';
+      if(/^[mbpɓβɸ]+$/u.test(s)) return 'closed';
+      if(/^[fvʋ]+$/u.test(s)) return 'teeth';
+      if(/^[aɑɐæʌəɜɞ]+$/u.test(s)) return 'open';
+      if(/^[eɛiɪɨɯj]+$/u.test(s)) return 'wide';
+      if(/^[oɔuʊɵøœyʏw]+$/u.test(s)) return 'round';
+      if(/^[tdʈɖnɳɲŋɾrɽlɭsʃʂzʒhɦkɡgqɣxçɟcʔʧʤ]+$/u.test(s)) return 'consonant';
+      return null;
+    };
+    const events=[],unknown=new Set();
+    let previous=0,phonemes=0;
+    for(const r of timeline.records.filter(r=>r.kind==='phoneme')){
+      if(!interval(r)||r.start<previous||typeof r.label!=='string'||!['native_model','forced_alignment','manual'].includes(r.source))
+        fail('speechPerformance invalid or unsupported phoneme timing');
+      previous=r.end;
+      const w=windows.find(w=>r.start>=w.start&&r.end<=w.end&&(w.segment===undefined||w.segment===r.segment));
+      if(!w) continue;
+      phonemes++;
+      const shape=classify(r.label);
+      if(shape===null) unknown.add(r.label);
+      events.push({start:r.start,end:r.end,shape:shape??'rest',known:shape!==null});
+    }
+    if(!phonemes) fail('speechPerformance missing speaker phoneme timing');
+    const pauses=timeline.records.filter(r=>r.kind==='pause').map(r=>{
+      if(!interval(r)) fail('speechPerformance invalid pause');
+      return {start:r.start,end:r.end};
+    }).sort((a,b)=>a.start-b.start);
+    const lookup=(list,s)=>{
+      let lo=0,hi=list.length;
+      while(lo<hi){const mid=(lo+hi)>>>1;if(list[mid].start<=s)lo=mid+1;else hi=mid;}
+      return list[lo-1];
+    };
+    const at=(t,face={})=>{
+      const s=num(t,'speechPerformance time')*rate;
+      const e=lookup(events,s),p=lookup(pauses,s);
+      let v=shapes.rest,viseme='rest';
+      if(e&&s<e.end&&!(p&&s<p.end)){
+        viseme=e.known?e.shape:'unknown';
+        // Inward-only envelope: never move outside the timed interval.
+        const u=fade===0?1:Math.min(1,(s-e.start)/fade,(e.end-s)/fade);
+        const weight=u*u*(3-2*u);
+        v=shapes[e.shape].map(x=>x*weight);
+      }
+      return {...face,mouthOpen:v[0],mouthRound:v[1],mouthWide:v[2],mouthTeeth:v[3],viseme};
+    };
+    return {at,coverage:{phonemes,mapped:events.filter(e=>e.known).length,unknown:[...unknown].sort(),timing:'model-or-source-timed; approximate visemes'}};
+  };
+
   // A source-only identity definition. Registry versions pin the authored factory,
   // not a generated image. All appearances share the same rig and identity palette.
   const characterIdentity = ({id,height=640,proportions={},palette,features=[],appearances}={})=>{
@@ -1055,5 +1135,5 @@
   }
 
   globalThis.paperKit = {art: {fibres, sheet, layered, castShadow, ring, connector, tileTexture, parts,
-    light, mix, cut, gouache, wave, ridge, strata, sky, haze, textures, groundPlane, worldCamera, cameraPath, rig2D, twoBoneIK, characterRig, walkCycle, characterPerformance, characterIdentity, limbContour, masonry, facade, foliage, water, figure, deckle, penumbra, piece, folded, vellum, recede}, css, LABEL_STYLES, motion};
+    light, mix, cut, gouache, wave, ridge, strata, sky, haze, textures, groundPlane, worldCamera, cameraPath, rig2D, twoBoneIK, characterRig, walkCycle, characterPerformance, speechPerformance, characterIdentity, limbContour, masonry, facade, foliage, water, figure, deckle, penumbra, piece, folded, vellum, recede}, css, LABEL_STYLES, motion};
 })();
