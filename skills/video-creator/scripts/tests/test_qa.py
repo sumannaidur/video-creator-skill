@@ -29,7 +29,9 @@ ap.add_argument("--optimized-capture-probe", action="store_true", help="compare 
 ap.add_argument("--production-determinism", action="store_true", help="actual renderer triple-seek controls and localized artwork comparison")
 ap.add_argument("--reference-migration", action="store_true", help="verify localized migration against a fresh full reference")
 ap.add_argument("--platform-adaptation", action="store_true", help="render a separate full-bleed portrait and landscape adaptation")
+ap.add_argument("--platform-fullhd", action="store_true", help="run platform adaptations at full resolution and 30 fps with resource guard")
 opts = ap.parse_args()
+if opts.platform_fullhd: opts.platform_adaptation = True
 if opts.platform_adaptation and any((opts.reconstruct,opts.retention_lifecycle,opts.editing_benchmark,opts.determinism,opts.capture_probe,opts.optimized_capture_probe,opts.production_determinism,opts.reference_migration)):
     ap.error("platform adaptation must run separately")
 if opts.reference_migration: opts.production_determinism = True
@@ -162,11 +164,11 @@ resolve_plan(P, tl)
 assert py(S / "captions.py", "build", P).returncode == 0
 
 
-def node(script, *args, project=None, topic=None):
+def node(script, *args, project=None, topic=None, fps=24):
     if opts.production_determinism and script in ('render.mjs','preflight.mjs'):
         args = (*args, '--capture-seeks', '3')
     done = subprocess.run(["node", str(S / script), "--project", str(project or P), "--topic", str(topic or TOPIC), "--timeline", "narration/narration.timeline.json",
-                           "--plan", "plan/resolved-plan.json", "--captions", "captions/captions.json", "--fps", "24", *map(str, args)],
+                           "--plan", "plan/resolved-plan.json", "--captions", "captions/captions.json", "--fps", str(fps), *map(str, args)],
                           capture_output=True, text=True, encoding="utf-8")
     assert done.returncode == 0, done.stdout + done.stderr
     return done
@@ -420,10 +422,16 @@ if opts.reconstruct:
 if opts.platform_adaptation:
     parent_before=project_snapshot()
     topic=FIX/"platform-topic.js"
+    import time
     reports={}
+    fps=30 if opts.platform_fullhd else 24
+    scale=1 if opts.platform_fullhd else .5
+    resolution=1080 if opts.platform_fullhd else 540
+    expected_frames=math.ceil(5.2*fps)
     for orient,width,height in (("vertical",1080,1920),("horizontal",1920,1080),("square",1080,1080)):
+        started=time.perf_counter()
         config=work/f"{orient}-cfg.json"
-        done=py(S/"preferences.py","resolve","locale=en-IN","resolution=540","fps=24",
+        done=py(S/"preferences.py","resolve","locale=en-IN",f"resolution={resolution}",f"fps={fps}",
                 "orientation="+orient,"--store",work/"prefs.json","--json",config)
         assert done.returncode==0,done.stderr
         made=py(S/"project.py","init","--root",work/"projects","--topic","generic qa","--config",config)
@@ -442,10 +450,11 @@ if opts.platform_adaptation:
         assert py(S/"captions.py","build",q).returncode==0
         (q/"source").mkdir()
         src=q/"source/topic.js";shutil.copyfile(topic,src)
-        dims=("--width",str(width),"--height",str(height),"--scale","0.5")
-        node("preflight.mjs","--out",q/"qa/preflight",*dims,project=q,topic=src)
+        dims=("--width",str(width),"--height",str(height),"--scale",str(scale))
+        guard=("--min-free-memory-mib","1024","--min-free-disk-mib","2048") if opts.platform_fullhd else ()
+        node("preflight.mjs","--out",q/"qa/preflight",*dims,project=q,topic=src,fps=fps)
         node("render.mjs","--out",q/"render/final",*dims,"--name","video.mp4",
-             "--preflight","qa/preflight/preflight.json",project=q,topic=src)
+             "--preflight","qa/preflight/preflight.json",*guard,project=q,topic=src,fps=fps)
         ev=evidence(q/"render/final/video-evidence.json")
         outputs=[q/f for f in VP if not f.startswith("render/final/source-snapshots/")]
         outputs.extend([q/"render/final"/ev["sourceSnapshot"]["path"],src])
@@ -463,18 +472,22 @@ if opts.platform_adaptation:
         qa_doc=evidence(q/"qa/qa-report.json")
         final=qa_doc["technical"]["checks"]["final-video"]["detail"]
         check(orient+" adaptation passes full delivery QA at native aspect",
-              done.returncode==0 and qa_doc["passed"] and final["size"]==f"{width//2}x{height//2}"
-              and final["frames"]=="125" and not qa_doc["publication"]["ready"],detail=final)
+              done.returncode==0 and qa_doc["passed"] and final["size"]==f"{int(width*scale)}x{int(height*scale)}"
+              and final["frames"]==str(expected_frames) and final["fps"]==f"{fps}/1" and not qa_doc["publication"]["ready"],detail=final)
         reports[orient]=dict(project=str(q),video=str(q/"audio/final.mp4"),size=final["size"],
             frames=final["frames"],timeline_sha256=digest(q/"narration/narration.timeline.json"),
             audio_sha256=digest(q/"narration/narration.wav"),topic_sha256=digest(src),
-            settings=ev["settings"],shots=ev["shots"],technical_pass=qa_doc["passed"])
+            settings=ev["settings"],shots=ev["shots"],technical_pass=qa_doc["passed"],
+            render_seconds=ev["renderWallSeconds"],total_seconds=time.perf_counter()-started,
+            video_bytes=(q/"audio/final.mp4").stat().st_size,
+            checkpoint_bytes=sum(p.stat().st_size for p in (q/"render/final/frames").glob("*.jpg")),
+            resources=ev.get("resources"),delivery_sha256=digest(q/"audio/final.mp4"))
     a=reports["vertical"]
     check("adaptations preserve narration, source and shot timing",
           all(a[k]==b[k] for b in reports.values() for k in ("timeline_sha256","audio_sha256","topic_sha256","shots")))
     check("platform adaptation preserves baseline production",project_snapshot()==parent_before)
     write(work,"platform-adaptation.json",dict(adaptations=reports,synthetic_fixture=True,
-          visual_review_required=True,square_supported=True))
+          visual_review_required=True,square_supported=True,full_resolution=opts.platform_fullhd,fps=fps))
 
 # P039.4 actual media benchmark. Both revisions use the production revision
 # workflow, not copied parent ledgers. Keep every output for inspection.
