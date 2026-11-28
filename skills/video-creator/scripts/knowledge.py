@@ -1,0 +1,242 @@
+"""Immutable local lesson storage. Evidence references are not authenticated reviews."""
+import argparse
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+
+PACKAGE = Path(__file__).resolve().parents[1]
+MAX_RECORD = 64 * 1024
+MAX_REVISIONS = 1000
+ID = re.compile(r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*", re.ASCII)
+VERSION = re.compile(r"(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})")
+FIELDS = {"schema", "schema_version", "id", "version", "stage", "kind",
+          "observation", "cause", "cause_status", "correction", "outcome",
+          "applicability", "evidence", "limitations", "supersedes"}
+STAGES = {"research", "script", "narration", "creative-plan",
+          "visual-production", "sound", "review-delivery"}
+
+
+class LessonError(ValueError):
+    pass
+
+
+def require(condition, message):
+    if not condition:
+        raise LessonError(message)
+
+
+def canonical(value):
+    return (json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False,
+                       separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def digest(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def identity(id, version):
+    require(isinstance(id, str) and len(id) <= 80 and ID.fullmatch(id), "invalid lesson id")
+    require(isinstance(version, str) and VERSION.fullmatch(version), "invalid lesson version")
+    return f"lesson-{id}@{version}"
+
+
+def sha_valid(value):
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
+
+
+def text(value, limit=2000):
+    return isinstance(value, str) and 0 < len(value.strip()) and len(value) <= limit and "\x00" not in value
+
+
+def choice(value, allowed):
+    return isinstance(value, str) and value in allowed
+
+
+def token(value):
+    return isinstance(value, str) and len(value) <= 80 and ID.fullmatch(value)
+
+
+def safe_artifact(value):
+    # Portable project-relative references only; no Windows drives, ADS, device names,
+    # traversal, backslashes or ambiguous trailing spaces/dots.
+    if not text(value, 500) or "\\" in value or any(ord(c) < 32 or c in ':*?"<>|' for c in value):
+        return False
+    for part in value.split("/"):
+        if not part or part in {".", ".."} or part.endswith((" ", ".")):
+            return False
+        if re.fullmatch(r"(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])", part.split(".")[0], re.I):
+            return False
+    return True
+
+
+def pin(record):
+    return {k: record[k] for k in ("id", "version")} | {"sha256": digest(canonical(record))}
+
+
+def validate(record):
+    require(isinstance(record, dict) and set(record) == FIELDS, "invalid lesson fields")
+    require(record["schema"] == "video-creator.lesson" and
+            type(record["schema_version"]) is int and record["schema_version"] == 1, "unsupported lesson schema")
+    identity(record["id"], record["version"])
+    require(choice(record["stage"], STAGES), "invalid stage")
+    require(choice(record["kind"], {"success","failure","feedback"}), "invalid lesson kind")
+    require(text(record["observation"]) and text(record["limitations"]), "observation and limitations required")
+    for k in ("cause", "correction", "outcome"):
+        require(record[k] is None or text(record[k]), "invalid " + k)
+    require(choice(record["cause_status"], {"unknown","hypothesis","supported"}), "invalid cause status")
+    require((record["cause"] is None) == (record["cause_status"] == "unknown"), "cause status inconsistent")
+    app = record["applicability"]
+    require(isinstance(app, dict) and set(app) == {"required","excludes","tags"}, "invalid applicability")
+    for k,v in app.items():
+        require(isinstance(v,list) and len(v)<=32 and all(token(x) for x in v), "invalid context tokens")
+        require(len(set(v)) == len(v), "duplicate context token")
+    require(not set(app["required"]) & set(app["excludes"]), "contradictory applicability")
+    evidence = record["evidence"]
+    require(isinstance(evidence,list) and len(evidence)<=16, "invalid evidence list")
+    for e in evidence:
+        require(isinstance(e,dict) and set(e)=={"project_id","artifact","sha256","kind","summary"}, "invalid evidence fields")
+        require(isinstance(e["project_id"],str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",e["project_id"]), "invalid evidence project id")
+        require(safe_artifact(e["artifact"]) and sha_valid(e["sha256"]), "invalid evidence path or hash")
+        require(choice(e["kind"], {"measurement","artifact","agent-assessment","owner-feedback","native-review"}), "invalid evidence kind")
+        require(text(e["summary"]), "invalid evidence summary")
+    require(record["cause_status"] != "supported" or bool(evidence), "supported cause requires evidence")
+    prior = record["supersedes"]
+    if prior is not None:
+        require(isinstance(prior,dict) and set(prior)=={"id","version","sha256"}, "invalid predecessor pin")
+        identity(prior["id"],prior["version"])
+        require(prior["id"] == record["id"] and sha_valid(prior["sha256"]), "invalid predecessor identity")
+        require(tuple(map(int,prior["version"].split("."))) < tuple(map(int,record["version"].split("."))), "revision must increase")
+    require(len(canonical(record)) <= MAX_RECORD, "lesson exceeds record bound")
+    return record
+
+
+def parse(raw):
+    def unique(pairs):
+        out={}
+        for k,v in pairs:
+            require(k not in out, "duplicate JSON key")
+            out[k]=v
+        return out
+    return validate(json.loads(raw.decode("utf-8"), object_pairs_hook=unique))
+
+
+def read(path):
+    require(not path.is_symlink() and path.is_file(), "missing or unsafe lesson file")
+    with path.open("rb") as f:
+        raw=f.read(MAX_RECORD+1)
+    require(len(raw)<=MAX_RECORD,"lesson exceeds record bound")
+    return raw
+
+
+def overlaps(a,b):
+    return a.is_relative_to(b) or b.is_relative_to(a)
+
+
+class Registry:
+    def __init__(self, root=None):
+        base=Path(os.environ.get("APPDATA") or os.environ.get("XDG_CONFIG_HOME") or Path.home()/".config")/"video-creator"
+        selected=Path(root or os.environ.get("VC_KNOWLEDGE") or base/"knowledge").expanduser()
+        require(not selected.is_symlink(),"unsafe knowledge root")
+        self.root=selected.resolve()
+        assets=Path(os.environ.get("VC_ASSETS") or base/"source-assets").expanduser().resolve()
+        prefs=Path(os.environ.get("VC_PREFERENCES") or base/"preferences.json").expanduser().resolve()
+        require(not any(overlaps(self.root,p) for p in (PACKAGE,assets,prefs)), "knowledge must be separate from package, assets and preferences")
+        for p in (self.root,*self.root.parents,*PACKAGE.parents):
+            if (p/".git").exists() or (p/"project.json").exists():
+                require(not overlaps(self.root,p),"knowledge must be outside repositories and projects")
+
+    def path(self,id,version):
+        p=self.root/(identity(id,version)+".json")
+        require(not p.is_symlink() and p.resolve().parent==self.root,"unsafe lesson path")
+        return p
+
+    @contextmanager
+    def writer(self):
+        self.root.mkdir(parents=True,exist_ok=True)
+        lock=self.root/".write-lock"
+        try:
+            fd=os.open(lock,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+        except FileExistsError:
+            raise LessonError("writer active or interrupted; inspect lock before recovery") from None
+        try:
+            with os.fdopen(fd,"w") as f:
+                f.write(str(os.getpid())+"\n")
+            yield
+        finally:
+            lock.unlink()
+
+    def load(self,id,version,expected_sha=None):
+        raw=read(self.path(id,version))
+        record=parse(raw)
+        require((record["id"],record["version"])==(id,version),"lesson identity mismatch")
+        require(raw==canonical(record),"noncanonical lesson record")
+        sha=digest(raw)
+        require(expected_sha is None or sha==expected_sha,"lesson digest mismatch")
+        return record,sha
+
+    def chain(self,id):
+        identity(id,"0.0.0")
+        records=[]
+        for path in self.root.glob(f"lesson-{id}@*.json"):
+            require(len(records)<MAX_REVISIONS,"revision scan bound exceeded")
+            version=path.stem.split("@",1)[1]
+            records.append(self.load(id,version))
+        records.sort(key=lambda x:tuple(map(int,x[0]["version"].split("."))))
+        previous=None
+        for record,sha in records:
+            require(record["supersedes"]==previous,"broken or branching revision chain")
+            previous=pin(record)
+        return records
+
+    def add(self,record):
+        validate(record)
+        raw=canonical(record)
+        with self.writer():
+            path=self.path(record["id"],record["version"])
+            require(not path.exists(),"immutable lesson already exists")
+            history=self.chain(record["id"])
+            require(len(history)<MAX_REVISIONS,"revision scan bound exceeded")
+            prior=pin(history[-1][0]) if history else None
+            require(record["supersedes"]==prior,"stale or missing predecessor pin")
+            fd,tmp=tempfile.mkstemp(dir=self.root,prefix=".lesson-",suffix=".tmp")
+            try:
+                with os.fdopen(fd,"wb") as f:
+                    f.write(raw); f.flush(); os.fsync(f.fileno())
+                require(not path.exists() and not path.is_symlink(),"immutable lesson already exists")
+                os.replace(tmp,path)
+            finally:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
+        return self.show(record["id"],record["version"],digest(raw))
+
+    def show(self,id,version,expected_sha=None):
+        record,sha=self.load(id,version,expected_sha)
+        self.chain(id)
+        return {"record":record,"sha256":sha,"status":"candidate","evidence_verified":False}
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root")
+    sub=parser.add_subparsers(dest="command",required=True)
+    sub.add_parser("add").add_argument("file",type=Path)
+    show=sub.add_parser("show")
+    show.add_argument("id"); show.add_argument("version"); show.add_argument("--sha256")
+    args=parser.parse_args()
+    try:
+        registry=Registry(args.root)
+        result=registry.add(parse(read(args.file))) if args.command=="add" else registry.show(args.id,args.version,args.sha256)
+        print(json.dumps(result,ensure_ascii=True,indent=2,allow_nan=False))
+    except (ValueError,OSError) as error:
+        print(f"knowledge: {error}",file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__=="__main__":
+    sys.exit(main())
