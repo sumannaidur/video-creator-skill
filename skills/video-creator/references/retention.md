@@ -55,3 +55,6 @@ Run python -I scripts/tests/test_qa.py --reconstruct using the existing temporar
 ## Read-only interruption inspection (P038.6)
 
 Run python -I scripts/recovery_inspect.py PROJECT QUARANTINE --plan-sha256 ORIGINAL_DIGEST with writers stopped. It checks the selected sibling journal and original plan pin, reports observed candidate locations and hashes, pending restore acknowledgements, conflicts, locks and inventory issues. It never moves files, removes locks, repairs journals or authorizes mutation. A clean reversible state can be submitted to the existing guarded restore command with explicit authorization; it must revalidate independently. Purge markers always require operator review (even a terminal marker is not certified as removal evidence). Torn or unrecognized journals are refused. Preserve remaining bytes and logs. No automatic retry of purge, process-liveness determination, concurrent-writer or power-loss guarantee.
+
+
+Preserve render source-snapshots directories introduced in P038.7A.2; they are editable source/evidence, not checkpoint media. See [rendering](rendering.md#recorded-source-preservation-p0387a2). Historical missing bytes must remain unresolved rather than replacing their original pins. No automatic source snapshot cleanup.

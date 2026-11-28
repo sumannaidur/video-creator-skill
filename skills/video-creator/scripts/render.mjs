@@ -28,6 +28,7 @@ import { RENDER_PLAN, checkCueUse, loadRenderPlan } from './lib/resolved-plan.mj
 import { CAPTIONS, HIDDEN, loadCaptions } from './lib/captions.mjs';
 import { validatePaths, validateTiming } from './lib/prerender.mjs';
 import { createResourceGuard } from './lib/resource-guard.mjs';
+import { preserveSources } from './lib/source-snapshot.mjs';
 
 export const INTERRUPTED = 75, LOCKED = 3, RESOURCE_PAUSED = 76;
 const here = dirname(fileURLToPath(import.meta.url));
@@ -187,6 +188,9 @@ export async function presentationFor({args, backend}) {
 
 export async function configuration({args, backend, audioFile, presentation = null}) {
   const sources = {renderer: fileURLToPath(import.meta.url), topic: args.topic, timeline: args.timeline, audio: audioFile,
+    'source-snapshot': join(here,'lib/source-snapshot.mjs'),
+    'prerender': join(here,'lib/prerender.mjs'),
+    'resource-guard': join(here,'lib/resource-guard.mjs'),
     ...(args.plan ? {plan: args.plan, 'plan-loader': fileURLToPath(new URL('./lib/resolved-plan.mjs', import.meta.url))} : {}),
     ...(args.captions ? {captions: args.captions, 'captions-loader': fileURLToPath(new URL('./lib/captions.mjs', import.meta.url))} : {}),
     ...Object.fromEntries(backend.sources.map(f => ['backend:' + basename(f), f]))};
@@ -240,6 +244,9 @@ export async function render(argv) {
       }
     };
     await checkResources('before-browser');
+    if (!args['validate-only'] && !args['keys-only'] && !args.window) {
+      evidence.sourceSnapshot = await preserveSources({out:args.out,inputs,packageRoot:dirname(here),project:args.project});
+    }
     const session = await backend.open({chrome: args.chrome, width: args.width, height: args.height, locale: args.locale, font: args.font});
     try {
       evidence.browser = session.version;
