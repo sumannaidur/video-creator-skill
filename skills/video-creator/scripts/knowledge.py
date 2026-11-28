@@ -185,8 +185,11 @@ class Registry:
         identity(id,"0.0.0")
         records=[]
         for path in self.root.glob(f"lesson-{id}@*.json"):
-            require(len(records)<MAX_REVISIONS,"revision scan bound exceeded")
             version=path.stem.split("@",1)[1]
+            # Reviews share the lesson prefix but are not lesson revisions.
+            if ".review-" in version:
+                continue
+            require(len(records)<MAX_REVISIONS,"revision scan bound exceeded")
             records.append(self.load(id,version))
         records.sort(key=lambda x:tuple(map(int,x[0]["version"].split("."))))
         previous=None
@@ -287,9 +290,9 @@ class Registry:
         for path in self.root.glob("lesson-*@*.json"):
             count+=1
             require(count<=MAX_SCAN,"knowledge scan bound exceeded")
-            if ".review-" in path.name: continue
             parts=path.stem.removeprefix("lesson-").split("@")
             require(len(parts)==2,"invalid lesson filename")
+            if ".review-" in parts[1]: continue
             identity(*parts)
             ids.add(parts[0])
         matches=[]

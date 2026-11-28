@@ -130,5 +130,16 @@ class KnowledgeTests(unittest.TestCase):
         with self.assertRaises(k.LessonError):
             self.registry.search(["audio.spatial"])
 
+    def test_review_files_do_not_pollute_revision_scan(self):
+        r=fixture()|{"id":"audio.review-stem","cause_status":"supported"}
+        reviewed=self.supported(r)
+        self.assertEqual(len(self.registry.chain(r["id"])),1)
+        self.assertEqual(self.registry.show(r["id"],r["version"]),reviewed)
+        self.assertEqual(self.registry.search(["audio.spatial"])["matches"][0]["record"],r)
+        new=r|{"version":"1.1.0","supersedes":k.pin(r)}
+        self.registry.add(new)
+        self.assertEqual(len(self.registry.chain(r["id"])),2)
+        self.assertEqual(self.registry.search(["audio.spatial"])["matches"][0]["record"],r)
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
