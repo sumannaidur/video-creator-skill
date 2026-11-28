@@ -28,7 +28,10 @@ ap.add_argument("--capture-probe", action="store_true", help="run bounded captur
 ap.add_argument("--optimized-capture-probe", action="store_true", help="compare single-capture repeated seeks across three independent sessions per mode")
 ap.add_argument("--production-determinism", action="store_true", help="actual renderer triple-seek controls and localized artwork comparison")
 ap.add_argument("--reference-migration", action="store_true", help="verify localized migration against a fresh full reference")
+ap.add_argument("--platform-adaptation", action="store_true", help="render a separate full-bleed portrait and landscape adaptation")
 opts = ap.parse_args()
+if opts.platform_adaptation and any((opts.reconstruct,opts.retention_lifecycle,opts.editing_benchmark,opts.determinism,opts.capture_probe,opts.optimized_capture_probe,opts.production_determinism,opts.reference_migration)):
+    ap.error("platform adaptation must run separately")
 if opts.reference_migration: opts.production_determinism = True
 if opts.production_determinism:
     if opts.retention_lifecycle or opts.capture_probe or opts.determinism or opts.optimized_capture_probe or opts.reconstruct:
@@ -48,6 +51,8 @@ if opts.retention_lifecycle:
     # Never delete an existing work directory for the destructive integration test.
     work = Path(tempfile.mkdtemp(prefix="vc-retention-"))
     opts.reconstruct = True
+elif opts.platform_adaptation:
+    work = Path(tempfile.mkdtemp(prefix="vc-platform-"))
 elif opts.editing_benchmark:
     work = Path(tempfile.mkdtemp(prefix="vc-editing-"))
 else:
@@ -410,6 +415,66 @@ if opts.reconstruct:
           original_unchanged=original == project_snapshot(), technical_pass=rebuilt["passed"],
           media_properties_match=old_video == new_video, fresh_frames=rendered["checkpoint"]["rendered"],
           reused_frames=rendered["checkpoint"]["reused"], synthetic_fixture=True))
+
+# P039.5A: two independent full-bleed compositions, identical narration and story.
+if opts.platform_adaptation:
+    parent_before=project_snapshot()
+    topic=FIX/"platform-topic.js"
+    reports={}
+    for orient,width,height in (("vertical",1080,1920),("horizontal",1920,1080)):
+        config=work/f"{orient}-cfg.json"
+        done=py(S/"preferences.py","resolve","locale=en-IN","resolution=540","fps=24",
+                "orientation="+orient,"--store",work/"prefs.json","--json",config)
+        assert done.returncode==0,done.stderr
+        made=py(S/"project.py","init","--root",work/"projects","--topic","generic qa","--config",config)
+        assert made.returncode==0,made.stderr
+        q=Path(json.loads(made.stdout)["created"]["project"])
+        for stage,rels in (("research",["research/claims.json","research/sources.json"]),
+                           ("script",["script/script.json"]),
+                           ("narration",["narration/narration.wav","narration/narration.timeline.json"])):
+            for rel in rels:
+                (q/rel).parent.mkdir(parents=True,exist_ok=True)
+                shutil.copyfile(P/rel,q/rel)
+            complete(q,stage,[q/rel for rel in rels])
+        (q/"plan").mkdir(exist_ok=True)
+        shutil.copyfile(P/"plan/creative-plan.json",q/"plan/creative-plan.json")
+        assert py(S/"plan.py","resolve",q).returncode==0
+        assert py(S/"captions.py","build",q).returncode==0
+        (q/"source").mkdir()
+        src=q/"source/topic.js";shutil.copyfile(topic,src)
+        dims=("--width",str(width),"--height",str(height),"--scale","0.5")
+        node("preflight.mjs","--out",q/"qa/preflight",*dims,project=q,topic=src)
+        node("render.mjs","--out",q/"render/final",*dims,"--name","video.mp4",
+             "--preflight","qa/preflight/preflight.json",project=q,topic=src)
+        ev=evidence(q/"render/final/video-evidence.json")
+        outputs=[q/f for f in VP if not f.startswith("render/final/source-snapshots/")]
+        outputs.extend([q/"render/final"/ev["sourceSnapshot"]["path"],src])
+        assert py(S/"project.py","start",q,"visual-production").returncode==0
+        done=py(S/"project.py","complete",q,"visual-production",
+                *sum((["--output",f] for f in outputs),[]),"--evidence",q/"qa/preflight/preflight.json")
+        assert done.returncode==0,done.stderr
+        (q/"audio").mkdir()
+        shutil.copyfile(P/"audio/mix-spec.json",q/"audio/mix-spec.json")
+        done=py(S/"audio/mix_audio.py",q/"audio/mix-spec.json");assert done.returncode==0,done.stderr
+        assert py(S/"project.py","start",q,"sound").returncode==0
+        done=py(S/"project.py","complete",q,"sound","--output",q/"audio/mix.wav","--output",q/"audio/final.mp4",
+                "--evidence",q/"audio/mix.evidence.json");assert done.returncode==0,done.stderr
+        done=py(S/"qa.py","report",q,*ARGS,"--complete")
+        qa_doc=evidence(q/"qa/qa-report.json")
+        final=qa_doc["technical"]["checks"]["final-video"]["detail"]
+        check(orient+" adaptation passes full delivery QA at native aspect",
+              done.returncode==0 and qa_doc["passed"] and final["size"]==f"{width//2}x{height//2}"
+              and final["frames"]=="125" and not qa_doc["publication"]["ready"],detail=final)
+        reports[orient]=dict(project=str(q),video=str(q/"audio/final.mp4"),size=final["size"],
+            frames=final["frames"],timeline_sha256=digest(q/"narration/narration.timeline.json"),
+            audio_sha256=digest(q/"narration/narration.wav"),topic_sha256=digest(src),
+            settings=ev["settings"],shots=ev["shots"],technical_pass=qa_doc["passed"])
+    a,b=reports.values()
+    check("adaptations preserve narration, source and shot timing",
+          all(a[k]==b[k] for k in ("timeline_sha256","audio_sha256","topic_sha256","shots")))
+    check("platform adaptation preserves baseline production",project_snapshot()==parent_before)
+    write(work,"platform-adaptation.json",dict(adaptations=reports,synthetic_fixture=True,
+          visual_review_required=True,square_supported=False))
 
 # P039.4 actual media benchmark. Both revisions use the production revision
 # workflow, not copied parent ledgers. Keep every output for inspection.

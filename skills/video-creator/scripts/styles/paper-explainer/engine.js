@@ -196,6 +196,10 @@
       art: globalThis.paperShotArt, motion, P, plate, dynamic};
     // P018.6: presentation facts for topic layout. Framed: the whole stage is text-safe (layouts are unchanged).
     ctx.presentation = pres ? 'full-bleed' : 'framed';
+    // Canvas facts, independent of output scale and project preference.
+    ctx.aspect = Object.freeze({width: innerWidth, height: innerHeight,
+      ratio: innerWidth / innerHeight,
+      orientation: innerWidth === innerHeight ? 'square' : innerWidth > innerHeight ? 'landscape' : 'portrait'});
     ctx.safe = pres ? pres.safe() : {left: 0, top: 0, right: 100, bottom: 100, captionTop: 100};
 
     const defs = document.querySelector('body > svg');
