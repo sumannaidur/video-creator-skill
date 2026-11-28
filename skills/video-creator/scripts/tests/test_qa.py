@@ -358,7 +358,8 @@ if opts.reconstruct:
     done = py(S / "project.py", "start", q, "visual-production")
     assert done.returncode == 0, done.stderr
     done = py(S / "project.py", "complete", q, "visual-production",
-              *sum((["--output", q / f] for f in VP), []), "--output", topic,
+              *sum((["--output", q / f] for f in VP if not f.startswith("render/final/source-snapshots/")), []),
+              "--output", q / "render/final" / rendered["sourceSnapshot"]["path"], "--output", topic,
               "--evidence", q / "qa/preflight/preflight.json")
     assert done.returncode == 0, done.stderr
     done = py(S / "audio/mix_audio.py", q / "audio/mix-spec.json")
