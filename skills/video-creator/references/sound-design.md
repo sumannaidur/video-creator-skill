@@ -18,9 +18,49 @@ Every path in a spec is relative to the spec file. Outputs and generated assets 
 
 ```
 python scripts/audio/make_procedural_assets.py <project>/audio/assets [--music-seconds 70] [--overwrite]
+python -I scripts/audio/profile_audio.py <asset.wav> [--detailed] [--window-seconds 0.25]
+python -I scripts/audio/analyze_mix.py <project>/audio/mix-spec.json [--intent <project>/audio/intent.json]
 python scripts/audio/mix_audio.py <project>/audio/mix-spec.json [--overwrite]
 python scripts/audio/mix_audio.py --check-sync <narration.wav> <mix.wav> [<bed.wav>]
 ```
+
+## Scene-aware authoring and measured gain staging (P035.7)
+
+Direct sound as part of the visual story, not as a fixed bed or a checklist of effects. Use the following workflow for narrated productions supported by the existing mixer. Music-led and silent production remain separate capabilities; do not manufacture narration to satisfy this mixer's contract.
+
+### Author before mixing
+
+- Read the resolved scene timeline, narration timing and actual action cues. For each meaningful scene, record its narrative purpose, listening viewpoint, intended foreground sound, supporting layers, transition, and any deliberate rest in a project-local sound plan. Speech remains the priority whenever present. An establishing scene may foreground environment; an action may warrant one synchronized effect; a reveal may benefit from music or quiet. Omit layers that have no purpose.
+- Profile candidate source assets with `profile_audio.py`. Use basic profiling for gain staging and `--detailed` when frequency overlap, rests or dynamics need investigation. Reuse results only for the same asset SHA-256 and analysis settings. Store evidence outside the Skill package. Do not normalize original assets or change their provenance merely to make gain authoring convenient.
+- For spatial ambience and Foley use the **mono-folded** source RMS. At constant distance, estimated stereo RMS = mono RMS + authored gain − 20 log10(distance) − 3.01 dB (average over both output channels). Derive a candidate gain from an explicitly chosen scene-relative level; respect the existing −80..0 dB spatial gain range. For moving positions consider nearest and farthest distances. These are whole-source estimates before fades, trim and master processing, not guaranteed scene levels. For music and legacy SFX use native measurements as a starting point and account for channel conversion, ducking and fades. Null RMS denotes digital silence, not 0 dBFS. LUFS, sample peak, true peak and RMS are distinct measurements.
+- If a quiet asset cannot reach its intended contribution within allowed gain, reconsider distance only if the visual viewpoint supports it, reduce a competing score locally, choose another appropriate verified asset, or accept intentional subtlety. Do not bypass gain bounds, automatically boost source files, or apply arbitrary equalization. Author score notes, intensity, instrumentation and rests to support the intended foreground sound.
+- Keep action timing derived from rendered scene state. Where a contact overlaps speech, consider omitting or lowering its sound; do not shift a physically meaningful cue simply to avoid a spoken word. Treat the existing conservative short-tap recommendation as authoring guidance, not a new numeric gate.
+
+### Analyze, render, refine
+
+Write the existing mix spec unchanged. Optionally supply a separate project-local intent JSON to the read-only preflight:
+
+```json
+{"speech": [[0.2, 2.4], [3.1, 5.0]], "background_rests": [[2.5, 3.0]]}
+```
+
+Times are absolute narration seconds; each array is ordered, nonoverlapping and within duration. Derive speech intervals from available timing evidence and record whether timing is estimated, model-generated or human-verified in the sound plan. A background rest means the **entire background** should be quiet, not just the score. Omit unknown interval categories; an empty array is an explicit declaration of no intervals.
+
+Run `analyze_mix.py` before the first mix when background layers are present. Capture its stdout as project-local JSON using a UTF-8-safe method on the current shell. Inspect these report fields rather than treating preflight as a pass/fail score:
+
+| Field | Editorial use |
+| --- | --- |
+| `layers[].estimated_rms_range_dbfs` | Compare candidate source contributions, including distance attenuation. |
+| `layers[].speech_overlap_seconds` | Identify scheduled effects or beds coinciding with authored speech. |
+| `pairs[].spectral_shape` | Compare normalized shapes over common approximate octave bands for layers scheduled together. |
+| `maximum_scheduled_background_layers` | Locate possible congestion by inspecting scheduled intervals and pair overlaps. |
+| `layers[].potential_background_rest_conflict` | Inspect scheduled material against full-background rest intent. |
+
+Shape overlap is dimensionless (0–1), not a masking probability; a low-level sound can have high shape overlap. Bands are overlapping filters, not an additive energy partition. Whole-source profiles are not scene-specific stem measurements. Scheduled overlap includes silent portions; a score spanning the full film may correctly contain a rest. Missing timing intent means unknown overlap, not zero. Preflight validates some input contracts and provenance, not every mixer requirement. Its success does not replace mixer gates.
+
+Render with the existing mixer, inspect its evidence and listen to the actual preview. Where evidence suggests a meaningful conflict, compare relevant isolated stems or short scene excerpts; distinguish source-level, authored gain, spatial attenuation, score composition and mix processing causes. Make at most one evidence-based correction within the approved budget, preserve the prior candidate and record the reason, changed parameters and comparative measurements. Stop and report unresolved critical failures. Do not repeatedly render to chase arbitrary ambience levels.
+
+Keep the sound plan, intent if used, preflight report, mix evidence and revision rationale with the project's sound-stage artifacts under the existing ledger. Narration-only production may skip background analysis and record why. Do not claim artistic quality, intelligibility, native pronunciation or publication readiness from automated measurements; review actual audio and meaningful contact timing, and retain the required human review gate.
 
 ## Mix spec
 
