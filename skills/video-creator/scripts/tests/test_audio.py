@@ -48,7 +48,7 @@ check("sync thresholds and limiter latency preserved", "SYNC_MAX_LAG_MS = 2" in 
 
 # 3. Assets: generated outside the package, refused inside it, never silently overwritten.
 project = work / "project"; assets = project / "audio" / "assets"
-r = py(audio / "make_procedural_assets.py", assets, "--music-seconds", "12", "--ambience-seconds", "12")
+r = py(audio / "make_procedural_assets.py", assets, "--music-seconds", "12", "--ambience-seconds", "12", "--foley")
 r2 = py(audio / "make_procedural_assets.py", assets, "--music-seconds", "12")
 r3 = py(audio / "make_procedural_assets.py", installed / "assets-here")
 check("asset generator: manifest written, overwrite refused, package path refused",
@@ -147,6 +147,41 @@ bad_amb = amb | {"output": "audio/bad-amb.wav", "ambience": [amb["ambience"][0] 
 r = py(audio / "mix_audio.py", project / "bad-amb.json")
 check("invalid spatial position rejected before rendering", r.returncode != 0 and "ambience position" in r.stderr
       and not (project / "audio/bad-amb.wav").exists())
+
+# P035.4: repeat a source at fractional-millisecond sample offsets.
+check("six original Foley assets with provenance",
+      all(manifest["assets"].get(n, {}).get("kind") == "foley" and
+          manifest["assets"][n]["sha256"] == sha(assets / (n + ".wav"))
+          for n in ("step-wood", "step-stone", "cloth-rustle", "wood-impact", "metal-contact", "gear-click")))
+event = {"id": "step-a", "sample": 24001, "file": "audio/assets/step-wood.wav",
+         "action": "foot plant", "material": "wood", "gain_db": -24, "pan": -1}
+foley = only | {"output": "audio/foley.wav", "foley": {
+    "schema": "video-creator.foley", "version": 1, "sample_rate": 24000,
+    "source_sha256": "a" * 64, "events": [event, event | {"id": "step-b", "sample": 96003, "pan": 1}]}}
+(project / "foley.json").write_text(json.dumps(foley), encoding="utf-8")
+r = py(audio / "mix_audio.py", project / "foley.json")
+ev = json.loads((project / "audio/foley.evidence.json").read_text(encoding="utf-8")) if r.returncode == 0 else {}
+check("Foley mix gates and exact sample offsets", r.returncode == 0 and ev.get("passed")
+      and [e["start_sample"] for e in ev["foley"]["events"]] == [48002, 192006], err=r.stderr[-400:])
+if ev:
+    with wave.open(str(project / "audio/foley.bed.wav"), "rb") as w:
+        samples = array.array("h", w.readframes(w.getnframes()))
+    if sys.byteorder != "little":
+        samples.byteswap()
+    def energy(lo, hi, ch):
+        v = samples[2*lo+ch:2*hi:2]
+        return (sum(x*x for x in v)/len(v))**.5
+    check("Foley bed contains correctly timed stereo events and intervening silence",
+          energy(48002, 54002, 0) > 5 and energy(48002, 54002, 1) < 2
+          and energy(192006, 198006, 1) > 5 and energy(192006, 198006, 0) < 2
+          and energy(0, 47900, 0) < 2 and energy(70000, 180000, 1) < 2)
+else:
+    check("Foley bed contains correctly timed stereo events and intervening silence", False)
+bad_f = foley | {"output": "audio/bad-foley.wav", "foley": foley["foley"] | {"events": [event, event]}}
+(project / "bad-foley.json").write_text(json.dumps(bad_f), encoding="utf-8")
+r = py(audio / "mix_audio.py", project / "bad-foley.json")
+check("duplicate action event rejected before rendering", r.returncode != 0 and "unique" in r.stderr
+      and not (project / "audio/bad-foley.wav").exists())
 
 # 8. Regression: the packaged mixer reproduces the accepted P013 flight mix byte for byte (audio only, no video). Repository only.
 flights = repo / "experiments/E10/p013-flights"

@@ -157,6 +157,45 @@ def spatial_expr(keys, index):
     return expr
 
 
+
+def foley_events(spec, total):
+    """Consume authored action events on the narration clock, without guessing contacts."""
+    block = spec.get("foley")
+    if block is None:
+        return []
+    if not isinstance(block, dict) or block.get("schema") != "video-creator.foley" or block.get("version") != 1:
+        raise ValueError("invalid foley event contract")
+    rate, events = block.get("sample_rate"), block.get("events")
+    source = block.get("source_sha256")
+    if type(rate) is not int or not 1 <= rate <= 192000 or not isinstance(source, str) or not re.fullmatch(r"[0-9a-f]{64}", source):
+        raise ValueError("foley requires sample rate and action source SHA-256")
+    if not isinstance(events, list) or len(events) > 64:
+        raise ValueError("foley allows at most 64 events per mix")
+    def number(x, lo, hi):
+        return type(x) in (int, float) and math.isfinite(x) and lo <= x <= hi
+    seen, out = set(), []
+    for event in events:
+        if not isinstance(event, dict):
+            raise ValueError("invalid foley event")
+        eid, sample = event.get("id"), event.get("sample")
+        if not isinstance(eid, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", eid) or eid in seen:
+            raise ValueError("foley event ids must be unique")
+        seen.add(eid)
+        if type(sample) is not int or not 0 <= sample < total * rate:
+            raise ValueError("foley sample outside narration")
+        start = round(sample * 48000 / rate)
+        if start >= round(total * 48000):
+            raise ValueError("foley onset outside output")
+        if any(not isinstance(event.get(k), str) or not event[k].strip() for k in ("file", "action", "material")):
+            raise ValueError("foley requires file, action and material")
+        gain, pan, dist = event.get("gain_db", -24), event.get("pan", 0), event.get("distance", 1)
+        if not number(gain, -80, 0) or not number(pan, -1, 1) or not number(dist, 1, 100):
+            raise ValueError("invalid foley gain or position")
+        out.append(dict(id=eid, sample=sample, start_sample=start, file=event["file"],
+                        action=event["action"], material=event["material"], gain_db=gain, pan=pan, distance=dist))
+    return sorted(out, key=lambda e: (e["start_sample"], e["id"]))
+
+
 def build_graph(spec, base, total, narration_gain=1.0):
     """Return (inputs, filter_complex) mixing narration, ducked music and delayed SFX into [mix]."""
     inputs, chains, mix = [str(base / spec["narration"])], [], []
@@ -197,7 +236,23 @@ def build_graph(spec, base, total, narration_gain=1.0):
             chain += f",afade=t=out:st={length-fo}:d={fo}"
         chains.append(chain + f",adelay={start}S:all=1[amb{k}]")
         ambient_labels.append(f"[amb{k}]")
-    labels = ["[narv]"] + ([music_label] if music_label else []) + sfx_labels + ambient_labels
+    foley_labels = []
+    # Reuse a single decoded source per asset, then split for repeated events.
+    groups = {}
+    for k, event in enumerate(foley_events(spec, total)):
+        groups.setdefault(event["file"], []).append((k, event))
+    for file, group in groups.items():
+        inputs.append(str(base / file)); i = len(inputs) - 1
+        source = f"[{i}:a]aresample=48000,aformat=channel_layouts=mono,asetpts=PTS-STARTPTS"
+        names = [f"[fs{k}]" for k, _ in group]
+        chains.append(source + (f",asplit={len(group)}" if len(group) > 1 else "") + "".join(names))
+        for k, event in group:
+            l = math.sqrt((1-event["pan"])/2)/event["distance"]
+            r = math.sqrt((1+event["pan"])/2)/event["distance"]
+            chains.append(f"[fs{k}]volume={event['gain_db']}dB,pan=stereo|c0={l:.12f}*c0|c1={r:.12f}*c0,"
+                          f"adelay={event['start_sample']}S:all=1[f{k}]")
+            foley_labels.append(f"[f{k}]")
+    labels = ["[narv]"] + ([music_label] if music_label else []) + sfx_labels + ambient_labels + foley_labels
     graph = ";".join(chains + mix) + f";{''.join(labels)}amix=inputs={len(labels)}:duration=first:dropout_transition=0:normalize=0,atrim=0:{total}[mix]"
     return inputs, graph
 
@@ -241,12 +296,17 @@ def main():
     total = duration(narration)
     ambient = list(ambience_tracks(spec, total))
     used += [t[0]["file"] for t in ambient]
+    foley = foley_events(spec, total)
+    used += [e["file"] for e in foley]
     provenance = {}
     for rel in sorted(set(used)):
         entry = known.get(sha256(base / rel))
         if not entry or not entry.get("license"):
             raise ValueError(f"Asset without verified provenance/license: {rel}")
         provenance[rel] = dict(sha256=entry["sha256"], license=entry["license"], kind=entry["kind"])
+    for event in foley:
+        if provenance[event["file"]]["kind"] != "foley":
+            raise ValueError("foley event requires a manifest asset of kind foley")
     for track, start, end, *_ in ambient:
         if duration(base / track["file"]) + 1 / 48000 < (end - start) / 48000:
             raise ValueError("Ambience shorter than its authored interval")
@@ -282,6 +342,9 @@ def main():
                     output=dict(path=spec["output"], sha256=sha256(out), seconds=duration(out), **mixed),
                     loudnorm_first_pass=measured, applied_gain_db=gain, narration_lufs_in_mix=nar_level, bed_lufs=bed_level,
                     speech_over_bed_lu=nar_level - bed_level, sync=sync, provenance=provenance, checks=checks)
+    if spec.get("foley") is not None:
+        evidence["foley"] = dict(source_sha256=spec["foley"]["source_sha256"],
+                                 input_sample_rate=spec["foley"]["sample_rate"], output_sample_rate=48000, events=foley)
     if ambient:
         evidence["ambience"] = [dict(file=t["file"], start_sample=start, end_sample=end, gain_db=gain,
                                      fade_in=fi, fade_out=fo, positions=keys, sample_rate=48000)

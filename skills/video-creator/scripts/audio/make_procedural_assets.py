@@ -28,7 +28,7 @@ def pad_expr():
     return f"({notes})*{env}*(0.85+0.15*sin(2*PI*0.2*t))".replace("s,", "floor(mod(t,16)/4),")
 
 
-def assets(music_seconds, ambience_seconds=None):
+def assets(music_seconds, ambience_seconds=None, foley=False):
     pad = pad_expr()
     result = {
         "music-pad": dict(kind="music", seconds=music_seconds, args=[
@@ -57,6 +57,23 @@ def assets(music_seconds, ambience_seconds=None):
             result[name] = dict(kind="ambience", seconds=d, args=[
                 "-f", "lavfi", "-i", source + (f":d={d}" if name == "machine-hum" else f":duration={d}"),
                 "-af", filt])
+    if foley:
+        for name, seed, color, band, length, attack, decay in [
+            ("step-wood", 51, "pink", "bandpass=f=230:width_type=h:w=350", .22, .008, .16),
+            ("step-stone", 53, "white", "bandpass=f=950:width_type=h:w=1500", .16, .003, .12),
+            ("cloth-rustle", 59, "pink", "bandpass=f=1700:width_type=h:w=2200", .3, .05, .2),
+            ("wood-impact", 61, "brown", "bandpass=f=180:width_type=h:w=280", .24, .004, .2),
+        ]:
+            result[name] = dict(kind="foley", seconds=length, args=[
+                "-f", "lavfi", "-i", f"anoisesrc=color={color}:sample_rate=48000:seed={seed}:duration={length}",
+                "-af", f"{band},afade=t=in:d={attack},afade=t=out:st={length-decay}:d={decay}:curve=exp"])
+        for name, freqs, length, decay in [
+            ("metal-contact", [830, 1370, 2310], .32, 17),
+            ("gear-click", [680, 1430, 2620], .08, 65),
+        ]:
+            expr = "+".join(f"{.22/(i+1)}*sin(2*PI*{hz}*t)" for i, hz in enumerate(freqs))
+            result[name] = dict(kind="foley", seconds=length, args=[
+                "-f", "lavfi", "-i", f"aevalsrc='({expr})*exp(-{decay}*t)':s=48000:d={length}"])
     return result
 
 
@@ -65,11 +82,12 @@ def main():
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("--music-seconds", type=float, default=70.0)
     parser.add_argument("--ambience-seconds", type=float, help="also generate four original ambient beds")
+    parser.add_argument("--foley", action="store_true", help="also generate six original action sounds")
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
     if args.ambience_seconds is not None and not 0.1 <= args.ambience_seconds <= 600:
         parser.error("--ambience-seconds must be 0.1..600")
-    selected = assets(args.music_seconds, args.ambience_seconds)
+    selected = assets(args.music_seconds, args.ambience_seconds, args.foley)
     if args.out_dir.resolve().is_relative_to(Path(__file__).resolve().parents[2]):
         raise SystemExit("Generated assets must live outside the Skill package")
     existing = [p for p in [args.out_dir / "assets-manifest.json", *(args.out_dir / f"{n}.wav" for n in selected)] if p.exists()]
