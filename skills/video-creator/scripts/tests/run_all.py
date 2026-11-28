@@ -52,7 +52,7 @@ SUITES = [
     ("test_narration_stage.py", "runtime", ["runtime:kokoro-onnx"], "kokoro-onnx"), ("test_narration.py", "runtime", ["runtime:kokoro-onnx"], "kokoro-onnx"),
     ("smoke_integration.py", "runtime", ["node", "browser", "ffmpeg", "runtime:kokoro-onnx"], "kokoro-onnx"),
 ]
-HELPERS = {"test_sync.py": "called by test_audio.py with its fixtures", "README.md": "documentation", "run_all.py": "this runner"}
+HELPERS = {"cinematic_chai.mjs": "opt-in P028.2 visual benchmark; run manually with Node and Chromium", "test_sync.py": "called by test_audio.py with its fixtures", "README.md": "documentation", "run_all.py": "this runner"}
 CHROME = [os.environ.get("VC_CHROME"), "C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
           "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome",
           "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]   # the same list as scripts/lib/chrome.mjs
