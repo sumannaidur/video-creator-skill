@@ -48,7 +48,7 @@ check("sync thresholds and limiter latency preserved", "SYNC_MAX_LAG_MS = 2" in 
 
 # 3. Assets: generated outside the package, refused inside it, never silently overwritten.
 project = work / "project"; assets = project / "audio" / "assets"
-r = py(audio / "make_procedural_assets.py", assets, "--music-seconds", "12")
+r = py(audio / "make_procedural_assets.py", assets, "--music-seconds", "12", "--ambience-seconds", "12")
 r2 = py(audio / "make_procedural_assets.py", assets, "--music-seconds", "12")
 r3 = py(audio / "make_procedural_assets.py", installed / "assets-here")
 check("asset generator: manifest written, overwrite refused, package path refused",
@@ -108,6 +108,45 @@ unl = only | {"manifest": "audio/assets/unlicensed-manifest.json", "sfx": [{"fil
 (project / "bad2.json").write_text(json.dumps(unl), encoding="utf-8")
 r = py(audio / "mix_audio.py", project / "bad2.json")
 check("rejects asset whose manifest entry has no license", r.returncode != 0 and "license" in r.stderr, err=r.stderr.strip()[-120:])
+
+# P035.3: original ambience and listener-relative spatial motion.
+import array
+import wave
+manifest = json.loads((assets / "assets-manifest.json").read_text(encoding="utf-8"))
+check("four original ambience assets with matching provenance",
+      all(manifest["assets"].get(n, {}).get("kind") == "ambience" and
+          manifest["assets"][n]["sha256"] == sha(assets / (n + ".wav"))
+          for n in ("room-tone", "wind", "rain", "machine-hum")))
+amb = only | {"ambience": [{"file": "audio/assets/machine-hum.wav", "start": 1, "end": 7,
+                            "gain_db": -12, "positions": [[0, -1, 1], [2, -1, 1], [3, 1, 1], [4, 1, 1], [5, 1, 3], [6, 1, 3]]}],
+              "output": "audio/spatial.wav"}
+(project / "spatial.json").write_text(json.dumps(amb), encoding="utf-8")
+r = py(audio / "mix_audio.py", project / "spatial.json")
+ev = json.loads((project / "audio/spatial.evidence.json").read_text(encoding="utf-8")) if r.returncode == 0 else {}
+check("spatial ambience mix passes existing gates and records sample interval",
+      r.returncode == 0 and ev.get("passed") and ev["ambience"][0]["start_sample"] == 48000
+      and ev["ambience"][0]["end_sample"] == 336000, err=r.stderr[-400:])
+if ev:
+    with wave.open(str(project / "audio/spatial.bed.wav"), "rb") as w:
+        samples = array.array("h", w.readframes(w.getnframes()))
+    if sys.byteorder != "little":
+        samples.byteswap()
+    def rms(lo, hi, ch):
+        v = samples[2*round(lo*48000)+ch:2*round(hi*48000):2]
+        return (sum(x*x for x in v)/len(v))**.5
+    left, right = rms(1.5, 2.5, 0), rms(4.2, 4.8, 1)
+    far = rms(6.2, 6.6, 1)
+    check("actual stereo movement, distance attenuation and silence outside interval",
+          left > 5*rms(1.5, 2.5, 1) and right > 5*rms(4.2, 4.8, 0)
+          and right > 2*far > 0 and rms(.2,.8,0) < 2 and rms(7.3,8,1) < 2,
+          left=left, right=right, far=far)
+else:
+    check("actual stereo movement, distance attenuation and silence outside interval", False)
+bad_amb = amb | {"output": "audio/bad-amb.wav", "ambience": [amb["ambience"][0] | {"positions": [[0, 2, 1]]}]}
+(project / "bad-amb.json").write_text(json.dumps(bad_amb), encoding="utf-8")
+r = py(audio / "mix_audio.py", project / "bad-amb.json")
+check("invalid spatial position rejected before rendering", r.returncode != 0 and "ambience position" in r.stderr
+      and not (project / "audio/bad-amb.wav").exists())
 
 # 8. Regression: the packaged mixer reproduces the accepted P013 flight mix byte for byte (audio only, no video). Repository only.
 flights = repo / "experiments/E10/p013-flights"

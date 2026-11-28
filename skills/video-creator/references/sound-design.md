@@ -57,3 +57,9 @@ The mixer refuses to report success unless all of these hold:
 The limiter has latency compensation on (`latency=1`); without it P013 measured a 5 ms shift. The mix is measurement-equivalent across runs but **not bit-identical**, because the FFmpeg graph isn't bit-reproducible.
 
 These are technical measurements. They do not establish human intelligibility or musical quality; a human listening check is still required.
+
+## Environmental ambience and spatial positioning (P035.3)
+
+Generate optional original beds with `make_procedural_assets.py <out_dir> --music-seconds 70 --ambience-seconds 70` (0.1–600 seconds). The four new synthetic assets are room-tone, wind, rain and machine-hum; their manifest hashes and commands establish procedural provenance, not realistic field recordings. Choose only sources the scene needs.
+
+Add an optional `ambience` list to the mix spec, e.g. `[{"file":"assets/wind.wav","start":0,"end":8,"gain_db":-24,"fade_in":0.3,"fade_out":0.5,"positions":[[0,-0.6,2],[4,0,1],[8,0.6,2]]}]`. Each source begins at its own audio sample zero. Start/end are absolute narration seconds rounded to 48 kHz samples; position keys are source-local seconds, pan (-1 left to +1 right), distance (relative units 1–100). First key must start at zero; keys interpolate linearly, last holds. Defaults: full duration, -24 dB, centered at distance 1, short fades. Sources are folded to mono, then equal-power panned and attenuated by inverse distance. No looping, resampling of narration beyond the existing mixer, propagation delay, Doppler, HRTF, reflections or automatic camera coupling. Author listener-relative positions from scene state; do not claim 3D acoustics. Sources must cover the requested interval and pass existing provenance checks. All ambience is included in the bed stem, separation, loudness and sync validation. Evidence records authored positions and sample intervals. Listening review remains mandatory.

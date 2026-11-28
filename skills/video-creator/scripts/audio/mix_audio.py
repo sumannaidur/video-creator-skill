@@ -23,6 +23,7 @@ Writes <output> (48 kHz stereo PCM16), <output>.evidence.json and, if requested,
 import array
 import hashlib
 import json
+import math
 import re
 import subprocess
 import sys
@@ -111,6 +112,51 @@ def sync_check(narration, mix, bed=None):
                 passed=abs(best) <= SYNC_MAX_LAG_MS and scores[best] >= SYNC_MIN_CORR)
 
 
+
+def ambience_tracks(spec, total):
+    """Validate authored constant or linearly interpolated listener-relative positions."""
+    tracks = spec.get("ambience", [])
+    if not isinstance(tracks, list) or len(tracks) > 16:
+        raise ValueError("ambience must be a list of at most 16 tracks")
+    def number(x, lo, hi):
+        return type(x) in (int, float) and math.isfinite(x) and lo <= x <= hi
+    for track in tracks:
+        if not isinstance(track, dict) or not isinstance(track.get("file"), str) or not track["file"]:
+            raise ValueError("ambience needs a file")
+        start, end = track.get("start", 0), track.get("end", total)
+        if not number(start, 0, total) or not number(end, 0, total + 1e-9) or end <= start:
+            raise ValueError("ambience interval outside narration")
+        # Use whole 48 kHz samples, so onset is not rounded to milliseconds.
+        start, end = round(start * 48000), round(end * 48000)
+        if end <= start:
+            raise ValueError("ambience interval shorter than a sample")
+        length = (end - start) / 48000
+        gain = track.get("gain_db", -24)
+        fi, fo = track.get("fade_in", min(.2, length / 2)), track.get("fade_out", min(.2, length / 2))
+        if not number(gain, -80, 0) or not number(fi, 0, length) or not number(fo, 0, length) or fi + fo > length + 1e-9:
+            raise ValueError("ambience invalid gain or fades")
+        keys = track.get("positions", [[0, 0, 1]])
+        if not isinstance(keys, list) or not 1 <= len(keys) <= 32:
+            raise ValueError("ambience needs 1..32 position keys")
+        last = -1
+        for key in keys:
+            if not isinstance(key, list) or len(key) != 3 or not number(key[0], 0, length) or key[0] <= last or not number(key[1], -1, 1) or not number(key[2], 1, 100):
+                raise ValueError("ambience position is [local seconds, pan -1..1, distance 1..100]")
+            last = key[0]
+        if keys[0][0] != 0:
+            raise ValueError("ambience first position must start at zero")
+        yield track, start, end, gain, fi, fo, keys
+
+
+def spatial_expr(keys, index):
+    """FFmpeg expression, held at endpoints, linear between keys."""
+    expr = str(keys[-1][index])
+    for a, b in reversed(list(zip(keys, keys[1:]))):
+        line = f"({a[index]}+({b[index]}-({a[index]}))*(t-{a[0]})/{b[0]-a[0]})"
+        expr = f"if(lt(t,{b[0]}),{line},{expr})"
+    return expr
+
+
 def build_graph(spec, base, total, narration_gain=1.0):
     """Return (inputs, filter_complex) mixing narration, ducked music and delayed SFX into [mix]."""
     inputs, chains, mix = [str(base / spec["narration"])], [], []
@@ -135,7 +181,23 @@ def build_graph(spec, base, total, narration_gain=1.0):
         delay = max(0, round(sfx["at"] * 1000))
         chains.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,volume={sfx.get('gain_db', -18)}dB,adelay={delay}|{delay}[s{k}]")
         sfx_labels.append(f"[s{k}]")
-    labels = ["[narv]"] + ([music_label] if music_label else []) + sfx_labels
+    ambient_labels = []
+    for k, (track, start, end, gain, fi, fo, keys) in enumerate(ambience_tracks(spec, total)):
+        inputs.append(str(base / track["file"])); i = len(inputs) - 1
+        length = (end - start) / 48000
+        pan, dist = spatial_expr(keys, 1), spatial_expr(keys, 2)
+        # Equal-power stereo pan, inverse-distance amplitude (reference distance 1).
+        left = f"val(0)*sqrt((1-({pan}))/2)/({dist})"
+        right = f"val(0)*sqrt((1+({pan}))/2)/({dist})"
+        chain = (f"[{i}:a]aresample=48000,aformat=channel_layouts=mono,atrim=end_sample={end-start},"
+                 f"asetpts=PTS-STARTPTS,volume={gain}dB,aeval=exprs='{left}|{right}':channel_layout=stereo")
+        if fi:
+            chain += f",afade=t=in:d={fi}"
+        if fo:
+            chain += f",afade=t=out:st={length-fo}:d={fo}"
+        chains.append(chain + f",adelay={start}S:all=1[amb{k}]")
+        ambient_labels.append(f"[amb{k}]")
+    labels = ["[narv]"] + ([music_label] if music_label else []) + sfx_labels + ambient_labels
     graph = ";".join(chains + mix) + f";{''.join(labels)}amix=inputs={len(labels)}:duration=first:dropout_transition=0:normalize=0,atrim=0:{total}[mix]"
     return inputs, graph
 
@@ -176,13 +238,18 @@ def main():
     known = {a["sha256"]: a for a in manifest["assets"].values()}
     used = [spec["music"]["file"]] if spec.get("music") else []
     used += [s["file"] for s in spec.get("sfx", [])]
+    total = duration(narration)
+    ambient = list(ambience_tracks(spec, total))
+    used += [t[0]["file"] for t in ambient]
     provenance = {}
     for rel in sorted(set(used)):
         entry = known.get(sha256(base / rel))
         if not entry or not entry.get("license"):
             raise ValueError(f"Asset without verified provenance/license: {rel}")
         provenance[rel] = dict(sha256=entry["sha256"], license=entry["license"], kind=entry["kind"])
-    total = duration(narration)
+    for track, start, end, *_ in ambient:
+        if duration(base / track["file"]) + 1 / 48000 < (end - start) / 48000:
+            raise ValueError("Ambience shorter than its authored interval")
     if spec.get("music") and duration(base / spec["music"]["file"]) < total:
         raise ValueError("Music shorter than narration")
     for s in spec.get("sfx", []):
@@ -215,6 +282,10 @@ def main():
                     output=dict(path=spec["output"], sha256=sha256(out), seconds=duration(out), **mixed),
                     loudnorm_first_pass=measured, applied_gain_db=gain, narration_lufs_in_mix=nar_level, bed_lufs=bed_level,
                     speech_over_bed_lu=nar_level - bed_level, sync=sync, provenance=provenance, checks=checks)
+    if ambient:
+        evidence["ambience"] = [dict(file=t["file"], start_sample=start, end_sample=end, gain_db=gain,
+                                     fade_in=fi, fade_out=fo, positions=keys, sample_rate=48000)
+                                for t, start, end, gain, fi, fo, keys in ambient]
     if spec.get("video"):
         v = spec["video"]; src, dst = base / v["input"], base / v["output"]
         run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-i", str(out), "-map", "0:v", "-map", "1:a",
