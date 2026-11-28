@@ -416,12 +416,12 @@ if opts.reconstruct:
           media_properties_match=old_video == new_video, fresh_frames=rendered["checkpoint"]["rendered"],
           reused_frames=rendered["checkpoint"]["reused"], synthetic_fixture=True))
 
-# P039.5A: two independent full-bleed compositions, identical narration and story.
+# P039.5A/B: three independent full-bleed compositions, identical narration and story.
 if opts.platform_adaptation:
     parent_before=project_snapshot()
     topic=FIX/"platform-topic.js"
     reports={}
-    for orient,width,height in (("vertical",1080,1920),("horizontal",1920,1080)):
+    for orient,width,height in (("vertical",1080,1920),("horizontal",1920,1080),("square",1080,1080)):
         config=work/f"{orient}-cfg.json"
         done=py(S/"preferences.py","resolve","locale=en-IN","resolution=540","fps=24",
                 "orientation="+orient,"--store",work/"prefs.json","--json",config)
@@ -469,12 +469,12 @@ if opts.platform_adaptation:
             frames=final["frames"],timeline_sha256=digest(q/"narration/narration.timeline.json"),
             audio_sha256=digest(q/"narration/narration.wav"),topic_sha256=digest(src),
             settings=ev["settings"],shots=ev["shots"],technical_pass=qa_doc["passed"])
-    a,b=reports.values()
+    a=reports["vertical"]
     check("adaptations preserve narration, source and shot timing",
-          all(a[k]==b[k] for k in ("timeline_sha256","audio_sha256","topic_sha256","shots")))
+          all(a[k]==b[k] for b in reports.values() for k in ("timeline_sha256","audio_sha256","topic_sha256","shots")))
     check("platform adaptation preserves baseline production",project_snapshot()==parent_before)
     write(work,"platform-adaptation.json",dict(adaptations=reports,synthetic_fixture=True,
-          visual_review_required=True,square_supported=False))
+          visual_review_required=True,square_supported=True))
 
 # P039.4 actual media benchmark. Both revisions use the production revision
 # workflow, not copied parent ledgers. Keep every output for inspection.

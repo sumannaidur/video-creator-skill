@@ -16,6 +16,7 @@
       const {key, show, speechCue} = motion;
       const wide = ctx.aspect.orientation === 'landscape';
       const layout = wide ? {sun:[25,35,17], leaf:[69,42,20], drop:[50,40,20]} :
+        ctx.aspect.orientation === 'square' ? {sun:[29,30,24], leaf:[67,48,25], drop:[50,40,28]} :
         {sun:[33,27,30], leaf:[65,54,32], drop:[50,43,34]};
       const scenes = {
         field: {locale: 'und', objects: [plate('field-bg', 'pt-bg-a', 0), P('sun', 'pt-sun', ...layout.sun, 3, {required:true}), P('leaf', 'pt-leaf', ...layout.leaf, 3, {required:true})]},

@@ -27,7 +27,7 @@ sys.path.insert(0, str(SCRIPTS / "narration"))
 from timeline import validate as validate_timeline  # noqa: E402
 
 PRE_DELIVERY = ["research", "script", "narration", "creative-plan", "visual-production", "sound"]
-HEIGHT = {"vertical": lambda r: (r, r * 16 // 9), "horizontal": lambda r: (r * 16 // 9, r)}
+HEIGHT = {"vertical": lambda r: (r, r * 16 // 9), "horizontal": lambda r: (r * 16 // 9, r), "square": lambda r: (r, r)}
 CHECKLIST = [
     ("factual-accuracy", "Every claim on screen and in narration matches its verified source; nothing implies more than the sources support"),
     ("storytelling", "The hook is answered; ideas progress clearly; the ending pays off the opening"),

@@ -27,7 +27,7 @@ python scripts/preferences.py resolve [key=value ...] [--check] [--runtime provi
 | `narration.accent`, `narration.tone` | free text, up to 64 characters | `null`, `conversational` |
 | `style` | `auto` or a planned style ID (see `scripts/styles/registry.json`) | `auto` |
 | `duration_seconds` | 10–600 | 60 |
-| `orientation` | `vertical`, `horizontal` | `vertical` |
+| `orientation` | `vertical`, `horizontal`, `square` | `vertical` |
 | `resolution` | short side in pixels: 540, 720, 1080 | 1080 |
 | `fps` | 24, 25, 30, 60 | 30 |
 | `captions.enabled`, `captions.burn_in` | true / false | true, true |

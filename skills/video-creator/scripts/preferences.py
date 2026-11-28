@@ -90,7 +90,7 @@ def validators():
         "narration.tone": text(64),
         "style": one_of("auto", *styles),
         "duration_seconds": lambda v: None if isinstance(v, (int, float)) and not isinstance(v, bool) and 10 <= v <= 600 else (_ for _ in ()).throw(PrefError("must be a number of seconds from 10 to 600")),
-        "orientation": one_of("vertical", "horizontal"),
+        "orientation": one_of("vertical", "horizontal", "square"),
         "resolution": one_of(540, 720, 1080),
         "fps": one_of(24, 25, 30, 60),
         "captions.enabled": boolean,
