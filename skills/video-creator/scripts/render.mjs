@@ -10,6 +10,7 @@
 //   --width/--height <px>  layout canvas (default 1080×1920; use 1920×1080 for horizontal); --scale <0–1> output scale
 //   --fps <n> (30) --quality <1–100> (95) --crf <0–51> (18)
 //   --keys-only            checks and keyframes only; --stop-after <n> simulate interruption (exit 75)
+//   --capture-seeks <1|3> experimental Paper Explainer capture state applications per frame (default 1)
 //   --batch-frames <n>     checkpoint at most n new frames, return progress without encoding
 //   --validate-only        pre-render validation only (lib/prerender.mjs; no capture)
 //   --window <start:end>   render and encode only frames round(start·fps)…ceil(end·fps)−1 at their absolute times, in the
@@ -51,7 +52,7 @@ export function parseArgs(argv) {
     args[key] = argv[++i];
   }
   const known = ['topic', 'timeline', 'out', 'project', 'style', 'backend', 'locale', 'font', 'name', 'width', 'height', 'scale', 'fps',
-    'quality', 'crf', 'keys-only', 'validate-only', 'window', 'stop-after', 'batch-frames', 'min-free-memory-mib', 'min-free-disk-mib', 'options', 'chrome', 'clean-frames', 'plan', 'preflight', 'captions', 'no-captions'];
+    'quality', 'crf', 'capture-seeks', 'keys-only', 'validate-only', 'window', 'stop-after', 'batch-frames', 'min-free-memory-mib', 'min-free-disk-mib', 'options', 'chrome', 'clean-frames', 'plan', 'preflight', 'captions', 'no-captions'];
   for (const key of Object.keys(args)) if (!known.includes(key)) die(`Unknown option --${key}`);
   for (const key of ['topic', 'timeline', 'out']) if (!args[key]) die(`--${key} is required`);
   const num = (key, ok) => { const v = Number(args[key]); if (!Number.isFinite(v) || !ok(v)) die(`Invalid --${key}: ${args[key]}`); args[key] = v; };
@@ -59,6 +60,7 @@ export function parseArgs(argv) {
   num('height', v => Number.isInteger(v) && v >= 64 && v <= 4096);
   num('scale', v => v > 0 && v <= 1);
   num('fps', v => Number.isInteger(v) && v >= 1 && v <= 60);
+  if (args['capture-seeks'] !== undefined) num('capture-seeks', v => v === 1 || v === 3);
   num('quality', v => Number.isInteger(v) && v >= 1 && v <= 100);
   num('crf', v => Number.isInteger(v) && v >= 0 && v <= 51);
   if (args['stop-after'] !== undefined) num('stop-after', v => Number.isInteger(v) && v >= 1);
@@ -196,7 +198,9 @@ export async function configuration({args, backend, audioFile, presentation = nu
     ...Object.fromEntries(backend.sources.map(f => ['backend:' + basename(f), f]))};
   const inputs = {};
   for (const [key, f] of Object.entries(sources)) inputs[key] = {path: f, sha256: await hashFile(f)};
+  if (args['capture-seeks'] === 3 && (backend.name !== 'paper-explainer' || args.backend)) die('Triple seek is experimental and restricted to the packaged Paper Explainer backend');
   const settings = {style: backend.name, width: args.width, height: args.height, scale: args.scale, fps: args.fps, quality: args.quality,
+    ...(args['capture-seeks'] === 3 ? {captureSeeks: 3} : {}),
     options: args.options ?? null, locale: args.locale ?? null, font: args.font ?? null, ...backend.settings,
     ...(args.captions ? {captions: 'artifact'} : args['no-captions'] ? {captions: 'off'} : {}), ...(presentation ? {presentation} : {})};
   return {inputs, settings};
@@ -274,7 +278,14 @@ export async function render(argv) {
       evidence.validation = {status: findings.some(f => f.status !== 'unsupported') ? 'failed' : findings.length ? 'unsupported' : 'passed', findings};
       if (evidence.validation.status === 'failed') die('Pre-render validation failed: ' + findings.filter(f => f.status !== 'unsupported').map(f => `[${f.check}] ${f.reason}`).join('; '), 'validation');
       if (args['validate-only']) { await writeFile(join(args.out, 'validation.json'), JSON.stringify(evidence.validation, null, 2) + '\n'); return evidence; }
-      const seconds = evidence.duration, seek = t => session.seek(t);
+      const seconds = evidence.duration, seek = async t => {
+        let state;
+        for (let j=0;j<(args['capture-seeks'] ?? 1);j++) {
+          state=await session.seek(t);
+          if (state.outside.length && args['capture-seeks'] === 3) throw new Error('Experimental capture seek bounds: '+state.outside.join(', '));
+        }
+        return state;
+      };
       const shot = (format = 'png') => session.capture({format, quality: args.quality, scale});
       evidence.cueChecks = [];
       for (const c of evidence.cues) {

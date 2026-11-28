@@ -26,7 +26,12 @@ ap.add_argument("--editing-benchmark", action="store_true", help="measure actual
 ap.add_argument("--determinism", action="store_true", help="add independent fresh-render RGB controls to editing benchmark")
 ap.add_argument("--capture-probe", action="store_true", help="run bounded capture-order and repeated-capture diagnostics")
 ap.add_argument("--optimized-capture-probe", action="store_true", help="compare single-capture repeated seeks across three independent sessions per mode")
+ap.add_argument("--production-determinism", action="store_true", help="actual renderer triple-seek controls and localized artwork comparison")
 opts = ap.parse_args()
+if opts.production_determinism:
+    if opts.retention_lifecycle or opts.capture_probe or opts.determinism or opts.optimized_capture_probe or opts.reconstruct:
+        ap.error("production determinism must run separately")
+    opts.editing_benchmark = True
 if opts.optimized_capture_probe:
     if opts.retention_lifecycle or opts.capture_probe or opts.determinism: ap.error("optimized probe must run separately")
     opts.editing_benchmark = True
@@ -151,6 +156,8 @@ assert py(S / "captions.py", "build", P).returncode == 0
 
 
 def node(script, *args, project=None, topic=None):
+    if opts.production_determinism and script in ('render.mjs','preflight.mjs'):
+        args = (*args, '--capture-seeks', '3')
     done = subprocess.run(["node", str(S / script), "--project", str(project or P), "--topic", str(topic or TOPIC), "--timeline", "narration/narration.timeline.json",
                            "--plan", "plan/resolved-plan.json", "--captions", "captions/captions.json", "--fps", "24", *map(str, args)],
                           capture_output=True, text=True, encoding="utf-8")
@@ -526,6 +533,40 @@ if opts.editing_benchmark:
               and all(r["total"]==125 for r in probe["reports"])
               and len(probe["comparisons"])==3 and all(len(c["all_pairs"])==3 for c in probe["comparisons"])
               and probe["frameReuseAuthorized"] is False)
+    if opts.production_determinism:
+        controls=[]
+        base=P/"render/final/frames"
+        local=Path(benchmark["local"]["project"])/"render/final/frames"
+        for i in range(2):
+            out=work/f"production-control-{i}"
+            node("render.mjs","--out",out,"--scale","0.5","--name","video.mp4",
+                 "--preflight","qa/preflight/preflight.json")
+            ev=evidence(out/"video-evidence.json")
+            check("production triple-seek control "+str(i)+" is fresh and configuration bound",
+                  ev["settings"].get("captureSeeks")==3 and ev["checkpoint"]["rendered"]==125
+                  and ev["checkpoint"]["reused"]==0 and ev["checkpoint"]["configHash"]==parent_ev["checkpoint"]["configHash"]
+                  and ev["failures"]==[])
+            controls.append((out/"frames",ev["renderWallSeconds"]))
+        def differences(a,b):
+            return [i for i in range(125) if digest(a/f"{i:06d}.jpg")!=digest(b/f"{i:06d}.jpg")]
+        pairs={}
+        for label,a,b in (("parent-control-0",base,controls[0][0]),("parent-control-1",base,controls[1][0]),
+                          ("control-control",controls[0][0],controls[1][0]),("parent-local",base,local),
+                          ("control-local",controls[0][0],local)):
+            d=differences(a,b)
+            pairs[label]=dict(changed_before=[i for i in d if i<76],changed_after=[i for i in d if i>=76])
+        # Explicitly check a default-mode render refuses triple-seek preflight.
+        refused= subprocess.run(["node",str(S/"render.mjs"),"--project",str(P),"--topic",str(TOPIC),
+            "--timeline","narration/narration.timeline.json","--plan","plan/resolved-plan.json",
+            "--captions","captions/captions.json","--fps","24","--scale","0.5",
+            "--out",str(work/"wrong-capture-mode"),"--preflight","qa/preflight/preflight.json"],
+            capture_output=True,text=True,encoding="utf-8")
+        check("default capture refuses triple-seek preflight binding",
+              refused.returncode!=0 and "preflight-stale" in refused.stderr,err=refused.stderr[-300:])
+        write(work,"production-determinism.json",dict(pairs=pairs,control_render_seconds=[c[1] for c in controls],
+            parent_render_seconds=parent_ev["renderWallSeconds"],local_render_seconds=benchmark["local"]["render_seconds"],
+            exact_control_repeatability=all(not p["changed_before"] and not p["changed_after"] for k,p in pairs.items() if "local" not in k),
+            frame_reuse_authorized=False))
     check("editing benchmark preserves parent production",project_snapshot()==parent_before)
     write(work,"editing-benchmark.json",dict(parent=str(P),parent_render_seconds=parent_ev["renderWallSeconds"],
           parent_bytes=parent_inventory["total_bytes"],revisions=benchmark,parent_unchanged=project_snapshot()==parent_before,
