@@ -12,6 +12,8 @@ import tempfile
 PACKAGE = Path(__file__).resolve().parents[1]
 MAX_RECORD = 64 * 1024
 MAX_REVISIONS = 1000
+MAX_SCAN = 2000
+MAX_ATTESTATIONS = 100
 ID = re.compile(r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*", re.ASCII)
 VERSION = re.compile(r"(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})")
 FIELDS = {"schema", "schema_version", "id", "version", "stage", "kind",
@@ -214,10 +216,115 @@ class Registry:
                     os.unlink(tmp)
         return self.show(record["id"],record["version"],digest(raw))
 
+    def review_history(self,id,version,sha):
+        prefix=identity(id,version)+".review-"
+        paths=[]
+        for path in self.root.glob(prefix+"*.json"):
+            require(len(paths)<MAX_ATTESTATIONS,"review scan bound exceeded")
+            paths.append(path)
+        history=[]
+        prior=None
+        for i,path in enumerate(sorted(paths),1):
+            require(path.name==prefix+f"{i:06d}.json","invalid review sequence")
+            raw=read(path)
+            data=json.loads(raw.decode("utf-8"))
+            require(isinstance(data,dict) and set(data)=={"schema","sequence","lesson","decision","reviewer","evidence","limitations","previous_sha256"},"invalid review fields")
+            require(data["schema"]=="video-creator.lesson-review" and type(data["sequence"]) is int and data["sequence"]==i,"invalid review schema")
+            require(data["lesson"]=={"id":id,"version":version,"sha256":sha},"review lesson pin mismatch")
+            require(data["previous_sha256"]==prior and raw==canonical(data),"invalid review chain")
+            require(choice(data["decision"],{"supported","rejected","withdrawn"}) and
+                    text(data["reviewer"],100) and text(data["evidence"]) and text(data["limitations"]),"invalid review content")
+            prior=digest(raw)
+            history.append({"attestation":data,"sha256":prior})
+        return history
+
+    def review(self,id,version,expected_sha,decision,reviewer,evidence,limitations,expected_previous=None):
+        require(sha_valid(expected_sha),"exact lesson pin required")
+        require(expected_previous is None or sha_valid(expected_previous),"invalid previous review pin")
+        require(choice(decision,{"supported","rejected","withdrawn"}),"invalid review decision")
+        require(text(reviewer,100) and text(evidence) and text(limitations),"specific review evidence and limitations required")
+        with self.writer():
+            record,sha=self.load(id,version,expected_sha)
+            self.chain(id)
+            history=self.review_history(id,version,sha)
+            prior=history[-1]["sha256"] if history else None
+            require(prior==expected_previous,"stale review pin")
+            require(len(history)<MAX_ATTESTATIONS,"review scan bound exceeded")
+            if decision=="supported":
+                require(record["correction"] is not None and bool(record["evidence"]) and record["cause_status"]!="hypothesis",
+                        "support requires a correction, evidence and no unresolved cause hypothesis")
+            seq=len(history)+1
+            data=dict(schema="video-creator.lesson-review",sequence=seq,lesson=pin(record),
+                      decision=decision,reviewer=reviewer,evidence=evidence,limitations=limitations,previous_sha256=prior)
+            path=self.root/(identity(id,version)+f".review-{seq:06d}.json")
+            require(not path.exists() and not path.is_symlink(),"immutable review already exists")
+            fd,tmp=tempfile.mkstemp(dir=self.root,prefix=".review-",suffix=".tmp")
+            try:
+                with os.fdopen(fd,"wb") as f:
+                    f.write(canonical(data)); f.flush(); os.fsync(f.fileno())
+                require(not path.exists() and not path.is_symlink(),"immutable review already exists")
+                os.replace(tmp,path)
+            finally:
+                if os.path.exists(tmp): os.unlink(tmp)
+        return self.show(id,version,expected_sha)
+
+    def describe(self,record,sha):
+        history=self.review_history(record["id"],record["version"],sha)
+        latest=history[-1] if history else None
+        status=latest["attestation"]["decision"] if latest else "candidate"
+        if status=="supported":
+            require(record["correction"] is not None and bool(record["evidence"]) and record["cause_status"]!="hypothesis",
+                    "unsupported lesson review content")
+        return dict(record=record,sha256=sha,status=status,evidence_verified=False,review=latest)
+
+    def search(self,context,stage=None,include_candidates=False,limit=20):
+        require(isinstance(context,list) and len(context)<=64 and all(token(x) for x in context),"invalid search context")
+        require(stage is None or choice(stage,STAGES),"invalid stage")
+        require(type(limit) is int and 1<=limit<=100,"limit must be 1..100")
+        ctx=set(context)
+        ids=set()
+        count=0
+        for path in self.root.glob("lesson-*@*.json"):
+            count+=1
+            require(count<=MAX_SCAN,"knowledge scan bound exceeded")
+            if ".review-" in path.name: continue
+            parts=path.stem.removeprefix("lesson-").split("@")
+            require(len(parts)==2,"invalid lesson filename")
+            identity(*parts)
+            ids.add(parts[0])
+        matches=[]
+        for id in sorted(ids):
+            entries=[self.describe(r,s) for r,s in self.chain(id)]
+            # New supported revisions replace older ones. A withdrawal or rejection
+            # of a previously supported revision must not resurrect obsolete advice.
+            selected=None
+            for entry in entries:
+                r=entry["record"]
+                hist=self.review_history(id,r["version"],entry["sha256"])
+                if any(h["attestation"]["decision"]=="supported" for h in hist):
+                    selected=entry if entry["status"]=="supported" else None
+                elif entry["status"]=="withdrawn":
+                    selected=None
+            candidates=[selected] if selected else []
+            if include_candidates:
+                candidates.extend(e for e in entries if e["status"]=="candidate")
+            for entry in candidates:
+                r=entry["record"]; app=r["applicability"]
+                if stage is not None and stage!=r["stage"]: continue
+                if not set(app["required"])<=ctx or set(app["excludes"])&ctx: continue
+                # Empty required tokens are allowed for explicit broad lessons.
+                score=len(set(app["required"]))+len(set(app["tags"])&ctx)
+                matches.append(dict(**entry,context_score=score))
+        matches.sort(key=lambda x:(x["status"]!="supported",-x["context_score"],x["record"]["id"],x["record"]["version"]))
+        # No semantic contradiction detector: preserve separate records and require editorial comparison.
+        return dict(matches=matches[:limit],total_matches=len(matches),truncated=len(matches)>limit,
+                    limitations=["Review identity and evidence are caller assertions; artifact bytes not verified.",
+                                 "Token matching is not semantic reasoning. Compare potentially conflicting lessons before reuse."])
+
     def show(self,id,version,expected_sha=None):
         record,sha=self.load(id,version,expected_sha)
         self.chain(id)
-        return {"record":record,"sha256":sha,"status":"candidate","evidence_verified":False}
+        return self.describe(record,sha)
 
 
 def main():
@@ -227,10 +334,21 @@ def main():
     sub.add_parser("add").add_argument("file",type=Path)
     show=sub.add_parser("show")
     show.add_argument("id"); show.add_argument("version"); show.add_argument("--sha256")
+    review=sub.add_parser("review")
+    review.add_argument("id"); review.add_argument("version"); review.add_argument("--sha256",required=True)
+    review.add_argument("--decision",required=True,choices=["supported","rejected","withdrawn"])
+    review.add_argument("--reviewer",required=True); review.add_argument("--evidence",required=True)
+    review.add_argument("--limitations",required=True); review.add_argument("--previous-sha256")
+    search=sub.add_parser("search")
+    search.add_argument("--context",action="append",default=[]); search.add_argument("--stage",choices=sorted(STAGES))
+    search.add_argument("--include-candidates",action="store_true"); search.add_argument("--limit",type=int,default=20)
     args=parser.parse_args()
     try:
         registry=Registry(args.root)
-        result=registry.add(parse(read(args.file))) if args.command=="add" else registry.show(args.id,args.version,args.sha256)
+        if args.command=="add": result=registry.add(parse(read(args.file)))
+        elif args.command=="show": result=registry.show(args.id,args.version,args.sha256)
+        elif args.command=="review": result=registry.review(args.id,args.version,args.sha256,args.decision,args.reviewer,args.evidence,args.limitations,args.previous_sha256)
+        else: result=registry.search(args.context,args.stage,args.include_candidates,args.limit)
         print(json.dumps(result,ensure_ascii=True,indent=2,allow_nan=False))
     except (ValueError,OSError) as error:
         print(f"knowledge: {error}",file=sys.stderr)

@@ -88,5 +88,47 @@ class KnowledgeTests(unittest.TestCase):
         with self.assertRaises(k.LessonError): k.Registry(project/"knowledge")
 
 
+    def supported(self,record):
+        out=self.registry.add(record)
+        return self.registry.review(record["id"],record["version"],out["sha256"],"supported","fixture reviewer","fixture evidence","not human review")
+
+    def test_context_review_and_exclusions(self):
+        r=fixture()|{"cause_status":"supported"}
+        r["applicability"]["excludes"]=["audio.silent"]
+        self.supported(r)
+        self.assertEqual(len(self.registry.search(["audio.spatial"],"sound")["matches"]),1)
+        for ctx in ([],["audio.spatial","audio.silent"]):
+            self.assertEqual(self.registry.search(ctx)["matches"],[])
+        self.assertEqual(self.registry.search(["audio.spatial"],"script")["matches"],[])
+
+    def test_candidate_and_hypothesis(self):
+        r=fixture(); out=self.registry.add(r)
+        self.assertEqual(self.registry.search(["audio.spatial"])["matches"],[])
+        self.assertEqual(len(self.registry.search(["audio.spatial"],include_candidates=True)["matches"]),1)
+        with self.assertRaisesRegex(k.LessonError,"hypothesis"):
+            self.registry.review(r["id"],r["version"],out["sha256"],"supported","fixture","evidence","limits")
+
+    def test_revision_and_withdrawal(self):
+        r=fixture()|{"cause_status":"supported"}
+        old=self.supported(r)
+        new=r|{"version":"2.0.0","supersedes":k.pin(r)}
+        out=self.registry.add(new)
+        ctx=["audio.spatial"]
+        self.assertEqual(self.registry.search(ctx)["matches"][0]["record"]["version"],"1.0.0")
+        reviewed=self.registry.review(new["id"],new["version"],out["sha256"],"supported","fixture","evidence","limits")
+        self.assertEqual(self.registry.search(ctx)["matches"][0]["record"]["version"],"2.0.0")
+        with self.assertRaisesRegex(k.LessonError,"stale"):
+            self.registry.review(new["id"],new["version"],out["sha256"],"withdrawn","fixture","evidence","limits")
+        self.registry.review(new["id"],new["version"],out["sha256"],"withdrawn","fixture","evidence","limits",reviewed["review"]["sha256"])
+        self.assertEqual(self.registry.search(ctx)["matches"],[])
+
+    def test_review_corruption(self):
+        r=fixture()|{"cause_status":"supported"}
+        self.supported(r)
+        path=next(self.registry.root.glob("*.review-*.json"))
+        path.write_bytes(path.read_bytes()+b" ")
+        with self.assertRaises(k.LessonError):
+            self.registry.search(["audio.spatial"])
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
