@@ -10,6 +10,7 @@
 //   --width/--height <px>  layout canvas (default 1080×1920; use 1920×1080 for horizontal); --scale <0–1> output scale
 //   --fps <n> (30) --quality <1–100> (95) --crf <0–51> (18)
 //   --keys-only            checks and keyframes only; --stop-after <n> simulate interruption (exit 75)
+//   --batch-frames <n>     checkpoint at most n new frames, return progress without encoding
 //   --validate-only        pre-render validation only (lib/prerender.mjs; no capture)
 //   --window <start:end>   render and encode only frames round(start·fps)…ceil(end·fps)−1 at their absolute times, in the
 //                          same checkpoint as the full render (identical frames, reused later); audio is cut to the same times
@@ -43,7 +44,7 @@ export function parseArgs(argv) {
     args[key] = argv[++i];
   }
   const known = ['topic', 'timeline', 'out', 'project', 'style', 'backend', 'locale', 'font', 'name', 'width', 'height', 'scale', 'fps',
-    'quality', 'crf', 'keys-only', 'validate-only', 'window', 'stop-after', 'options', 'chrome', 'clean-frames', 'plan', 'preflight', 'captions', 'no-captions'];
+    'quality', 'crf', 'keys-only', 'validate-only', 'window', 'stop-after', 'batch-frames', 'options', 'chrome', 'clean-frames', 'plan', 'preflight', 'captions', 'no-captions'];
   for (const key of Object.keys(args)) if (!known.includes(key)) die(`Unknown option --${key}`);
   for (const key of ['topic', 'timeline', 'out']) if (!args[key]) die(`--${key} is required`);
   const num = (key, ok) => { const v = Number(args[key]); if (!Number.isFinite(v) || !ok(v)) die(`Invalid --${key}: ${args[key]}`); args[key] = v; };
@@ -54,6 +55,10 @@ export function parseArgs(argv) {
   num('quality', v => Number.isInteger(v) && v >= 1 && v <= 100);
   num('crf', v => Number.isInteger(v) && v >= 0 && v <= 51);
   if (args['stop-after'] !== undefined) num('stop-after', v => Number.isInteger(v) && v >= 1);
+  if (args['batch-frames'] !== undefined) {
+    num('batch-frames', v => Number.isSafeInteger(v) && v >= 1);
+    if (['keys-only', 'validate-only', 'window', 'stop-after', 'clean-frames'].some(k => args[k] !== undefined)) die('--batch-frames requires a full-range checkpoint and cannot be combined with preview, interruption or cleanup options');
+  }
   if (args.window !== undefined) {
     const m = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(args.window);
     if (!m || !(Number(m[2]) > Number(m[1]))) die(`Invalid --window ${args.window}; expected start:end in seconds, end > start`);
@@ -142,7 +147,7 @@ async function openCheckpoint(dir, manifest, total, [from, to] = [0, total]) {
   const logFile = join(dir, 'frames.jsonl');
   await writeFile(logFile + '.tmp', [...valid.values()].map(e => JSON.stringify(e) + '\n').join(''));
   await rename(logFile + '.tmp', logFile);
-  return {stats, valid, todo, averageBytes: valid.size ? bytes / valid.size : null};
+  return {stats, valid, todo, averageBytes: stats.reused ? bytes / stats.reused : null};
 }
 
 export async function ensureSpace(dir, needed) {
@@ -306,9 +311,11 @@ export async function render(argv) {
       evidence.checkpoint = {...checkpoint.stats, configHash, rendered: 0};
       // No sample capture for the estimate: an extra capture changes raster history (P013.1 regression lesson).
       const estimate = checkpoint.averageBytes ?? args.output[0] * args.output[1] * .5;
-      evidence.checkpoint.freeBytesBefore = await ensureSpace(args.out, Math.ceil(checkpoint.todo.length * estimate * 1.5 + (range[1] - range[0]) * estimate * .2 + 64 * 2 ** 20));
+      const batch = args['batch-frames'];
+      const todo = batch === undefined ? checkpoint.todo : checkpoint.todo.slice(0, batch);
+      evidence.checkpoint.freeBytesBefore = await ensureSpace(args.out, Math.ceil(todo.length * estimate * 1.5 + (batch === undefined ? (range[1] - range[0]) * estimate * .2 : 0) + 64 * 2 ** 20));
       const log = join(framesDir, 'frames.jsonl');
-      for (const i of checkpoint.todo) {
+      for (const i of todo) {
         if (args['stop-after'] !== undefined && evidence.checkpoint.rendered >= args['stop-after'])
           throw Object.assign(new Error(`Stopped after ${evidence.checkpoint.rendered} new frames (simulated interruption)`), {code: INTERRUPTED});
         const state = await seek(i / fps);
@@ -321,6 +328,15 @@ export async function render(argv) {
         await appendFile(log, JSON.stringify(entry) + '\n');
         checkpoint.valid.set(i, entry);
         evidence.checkpoint.rendered++;
+      }
+      if (batch !== undefined) {
+        const remaining = checkpoint.todo.length - evidence.checkpoint.rendered;
+        evidence.batch = {schema: 'video-creator.render-batch', version: 1, status: remaining ? 'partial' : 'frames-ready',
+          limit: batch, totalFrames: total, verifiedFrames: total - remaining, remainingFrames: remaining,
+          configHash, rendered: evidence.checkpoint.rendered, reused: checkpoint.stats.reused,
+          renderWallSeconds: (performance.now() - elapsed) / 1000};
+        // This is progress, never media or stage-completion evidence.
+        return evidence;
       }
       const entries = [...checkpoint.valid.values()];
       evidence.shotsSeen = [...new Set(entries.map(e => e.shot))];
@@ -379,7 +395,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const evidence = await render(process.argv.slice(2));
     const c = evidence.checkpoint;
-    console.log(evidence.validation && !evidence.cueChecks ? `validation ${evidence.validation.status}: ${evidence.validation.findings.length} findings`
+    console.log(evidence.batch ? JSON.stringify(evidence.batch) : evidence.validation && !evidence.cueChecks ? `validation ${evidence.validation.status}: ${evidence.validation.findings.length} findings`
       : evidence.media
       ? `${evidence.name}: ${evidence.window ? `${evidence.window.frames[1] - evidence.window.frames[0]} window frames from ${evidence.window.start.toFixed(3)} s` : `${evidence.frames} frames`},${Number(evidence.media.container.duration).toFixed(3)} s; reused ${c.reused}, rendered ${c.rendered}, corrupt ${c.corrupt}, missing ${c.missing}, invalidated ${c.invalidated}; ${evidence.renderWallSeconds.toFixed(1)} s wall`
       : `keyframes only: ${evidence.keyframes.length} keyframes, ${evidence.cueChecks.length} cue checks passed`);

@@ -55,3 +55,8 @@ Default reserves and margins are provisional. Do not lower them simply to force 
 Retain project-local snapshots, budget reports and a compact attempt-specific resource decision record. Include stage, workload/range, requested final configuration, snapshot and budget references with SHA-256, assumptions and unknowns, chosen action, trial bounds, stop conditions, measured evidence where available and limitations. This is an agent-authored convention, not a new ledger schema. Declare these reports among stage outputs when the agent completes a stage; for stages completed by existing tools, retain separate QA artifacts without editing already verified outputs. Use existing fail/block and resume commands for unresolved resource issues. Do not repeat valid stages merely because available memory changed.
 
 Never delete original inputs, verified checkpoints, shared caches or unrelated files to make space. Cleanup remains a separate controlled phase. Report resource shortages, actual elapsed time and measured peaks only when available. P037.4 and P037.5 will evaluate bounded execution and monitoring; actual 8 GB compatibility still needs production evidence.
+
+
+## Bounded frame execution (P037.4)
+
+Use the existing renderer with --batch-frames N for resource-limited full-range capture. See [rendering](rendering.md). Recheck resource headroom before each invocation; inspect the JSON progress line and keep exact render settings. Stop on failure, insufficient resources or a non-decreasing remaining-frame count before frames-ready. Run ordinary full render once after frames-ready, with its existing encoding and media validation. The limit is new frames per invocation, not elapsed time or peak RAM. Do not assume a batch estimate covers cumulative disk use.

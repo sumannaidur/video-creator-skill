@@ -159,3 +159,8 @@ A module exporting `backend = {name, sources, settings?, plans?, open(opts)}`.
 | (none) | — | **Not implemented.** The renderer fails with `unsupported-style` |
 
 `scripts/tests/fixtures/solid-backend.mjs` is a test-only backend with no browser. It shows that the boundary works for non-Chromium renderers.
+
+
+## Bounded frame batches (P037.4)
+
+Add --batch-frames N to the ordinary full-range render command to capture at most N missing or corrupt frames and return a JSON progress line without encoding. All normal install, timing, cue, keyframe and repeatability checks still run. Repeat with identical configuration, project and output directory; already verified frames are reused. When status is frames-ready, run the same command without --batch-frames to reverify all frames, encode and perform the normal media gates. Batch success is not stage completion; an existing MP4 in the output directory is not a result of a batch invocation. Do not use --clean-frames during batching. Batch mode is incompatible with window, keys-only, validate-only and stop-after. The limit bounds newly captured frames, not browser memory, full checkpoint scans, keyframe work or cumulative storage. Renderer source changes invalidate prior configuration hashes; rerun preflight for the new renderer and use an isolated output directory when preserving old checkpoints. The normal disk estimate is applied to the pending batch without the encoding allowance; final encoding uses the ordinary estimate. No automatic scheduling or memory enforcement.
