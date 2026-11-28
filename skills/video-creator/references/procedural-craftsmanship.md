@@ -43,6 +43,8 @@ For a mechanism, keep the recognizable shell or another identifying landmark whe
 
 For interaction, identify contact anchors and joint pivots, then derive dependent positions or coordinated motion from a common state. Use independent parts and existing tracks where possible; do not assume the renderer has a hierarchical rig. Preview the contact phase, not just endpoints. Avoid arbitrary animation that adds no meaning.
 
+For characters, use the [character performance gate](character-performance-review.md) to connect real visual anatomy, footwear and hands to evaluated joints. Separate pose, projection, contour geometry and occlusion; do not equate a connected path or a reachable IK target with a believable human action.
+
 ## 6. Develop the hero before multiplying shots
 
 After the sequence sketch, prioritize the hardest or most visible hero object and its environment. Construct a representative frame with real detail, inspect at phone size and at close scale, and compare what is actually visible against the intended art direction. Check projected forms, depth, materials, functional parts, composition and space reserved for text. If the hero looks like a placeholder, spend the available correction on the structural cause before duplicating the style across the sequence. Do not spend the entire budget on polishing an isolated prop if other shots remain unreviewed. Use the existing keyframe/preview gates; this is a prioritization method, not a new mandatory render cycle.

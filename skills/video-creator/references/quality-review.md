@@ -47,6 +47,10 @@ Each check is `passed`, `failed`, `missing`, `stale` or `unsupported`. Anything 
 
 The tools never approve artistic quality, native-language quality, acoustic timing accuracy or licensing.
 
+## Agent character-action evidence (when applicable)
+
+Before advancing or delivering, check the [character performance gate](character-performance-review.md) evidence against the current source and preview. Missing, stale, unreviewed or unresolved material pose/contact defects prevent claiming character-action acceptance. Deliver only an explicitly labeled review candidate when blocked; do not mark visual production complete on the basis of numerical results alone. This is an additional agent workflow obligation; qa.py does not yet enforce the evidence schema or judge the rendered anatomy. Human review remains separate.
+
 ## Human gates (always open until a person records them)
 
 `human-review-checklist.md` lists them: factual accuracy, storytelling, visual composition, illustration quality, motion, pronunciation, accent, narration naturalness, timing alignment, caption readability, audio balance and licensing.

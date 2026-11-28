@@ -12,6 +12,10 @@ Compose the environment as a coherent layout: ground or support plane, appropria
 
 Keep scene code editable, separate reusable construction from project placement and timing, and preserve source in the project. The existing project retention contract remains in force until safe cleanup is implemented. Do not delete intermediate files manually as part of this phase.
 
+## Character action gate (required when applicable)
+
+Follow [character performance review](character-performance-review.md) for every character action, including reused assets and revisions. Plan the view, anatomy, support and interaction poses before drawing, validate actual artwork anchors and scene geometry in addition to rig anchors, and inspect the rendered action at the intended framing. Correct pose, anchor, staging or layer order rather than changing appearance to hide the defect. Record the review and correction outcome before advancing to Full HD; if unavailable or unresolved, stop with a review candidate. This is an agent-executed gate, not a new automated renderer check.
+
 ## Topic module contract (as implemented by the experimental engine)
 
 `globalThis.paperTopic = { shots, symbols(ctx), css, build(ctx) }`
