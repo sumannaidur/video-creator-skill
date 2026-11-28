@@ -4,7 +4,10 @@ import importlib.util
 import json
 from pathlib import Path
 import tempfile
+import subprocess
+import sys
 import unittest
+from unittest.mock import patch
 
 spec=importlib.util.spec_from_file_location("knowledge",Path(__file__).resolve().parents[1]/"knowledge.py")
 k=importlib.util.module_from_spec(spec); spec.loader.exec_module(k)
@@ -139,6 +142,89 @@ class KnowledgeTests(unittest.TestCase):
         new=r|{"version":"1.1.0","supersedes":k.pin(r)}
         self.registry.add(new)
         self.assertEqual(len(self.registry.chain(r["id"])),2)
+        self.assertEqual(self.registry.search(["audio.spatial"])["matches"][0]["record"],r)
+
+    def snapshot(self):
+        return {p.name:p.read_bytes() for p in self.registry.root.iterdir() if p.is_file()}
+
+    def test_failed_lesson_publication_preserves_bytes(self):
+        r=fixture(); self.registry.add(r)
+        before=self.snapshot()
+        new=r|{"version":"1.1.0","supersedes":k.pin(r)}
+        with patch.object(k.os,"replace",side_effect=OSError("injected publication failure")):
+            with self.assertRaisesRegex(OSError,"injected"):
+                self.registry.add(new)
+        self.assertEqual(self.snapshot(),before)
+        self.registry.add(new)
+        self.assertEqual(len(self.registry.chain(r["id"])),2)
+
+    def test_failed_review_publication_preserves_bytes(self):
+        r=fixture()|{"cause_status":"supported"}
+        old=self.supported(r)
+        before=self.snapshot()
+        args=(r["id"],r["version"],old["sha256"],"withdrawn","fixture","evidence","limits",old["review"]["sha256"])
+        with patch.object(k.os,"replace",side_effect=OSError("injected publication failure")):
+            with self.assertRaisesRegex(OSError,"injected"):
+                self.registry.review(*args)
+        self.assertEqual(self.snapshot(),before)
+        self.assertEqual(self.registry.search(["audio.spatial"])["matches"][0]["status"],"supported")
+        self.registry.review(*args)
+        self.assertEqual(self.registry.search(["audio.spatial"])["matches"],[])
+
+    def test_other_process_refuses_active_lock(self):
+        r=fixture(); self.registry.add(r)
+        before=self.snapshot()
+        path=Path(self.tmp.name)/"new.json"
+        path.write_bytes(k.canonical(r|{"id":"audio.other"}))
+        cmd=[sys.executable,"-I",str(Path(k.__file__)),"--root",str(self.registry.root),"add",str(path)]
+        with self.registry.writer():
+            locked=subprocess.run(cmd,capture_output=True,text=True,timeout=15)
+            self.assertNotEqual(locked.returncode,0)
+            self.assertIn("writer active or interrupted",locked.stderr)
+        self.assertEqual(self.snapshot(),before)
+        unlocked=subprocess.run(cmd,capture_output=True,text=True,timeout=15)
+        self.assertEqual(unlocked.returncode,0,unlocked.stderr)
+        self.assertEqual(json.loads(unlocked.stdout)["status"],"candidate")
+
+    def test_interrupted_writer_manual_recovery(self):
+        r=fixture(); self.registry.add(r)
+        before=self.snapshot()
+        # Simulate crash residue, not a real dead-process detection mechanism.
+        lock=self.registry.root/".write-lock"
+        temp=self.registry.root/".lesson-crash.tmp"
+        lock.write_text("fixture-interrupted-writer\n")
+        temp.write_bytes(b'{"partial":')
+        other=r|{"id":"audio.other"}
+        with self.assertRaisesRegex(k.LessonError,"writer"):
+            self.registry.add(other)
+        self.assertEqual(self.registry.show(r["id"],r["version"])["record"],r)
+        self.assertEqual(temp.read_bytes(),b'{"partial":')
+        # This fixture owns both files and no process is active.
+        lock.unlink(); temp.unlink()
+        self.assertEqual(self.snapshot(),before)
+        self.registry.add(other)
+        self.assertEqual(self.registry.show(r["id"],r["version"])["record"],r)
+
+    def test_missing_middle_attestation_refused(self):
+        r=fixture()|{"cause_status":"supported"}
+        old=self.supported(r)
+        args=(r["id"],r["version"],old["sha256"])
+        rejected=self.registry.review(*args,"rejected","fixture","evidence","limits",old["review"]["sha256"])
+        self.registry.review(*args,"withdrawn","fixture","evidence","limits",rejected["review"]["sha256"])
+        middle=self.registry.root/(k.identity(*args[:2])+".review-000002.json")
+        raw=middle.read_bytes()
+        middle.unlink()
+        with self.assertRaisesRegex(k.LessonError,"sequence"):
+            self.registry.search(["audio.spatial"])
+        middle.write_bytes(raw)
+        self.assertEqual(self.registry.search(["audio.spatial"])["matches"],[])
+
+    def test_rejected_candidate_preserves_supported_predecessor(self):
+        r=fixture()|{"cause_status":"supported"}
+        self.supported(r)
+        new=r|{"version":"1.1.0","supersedes":k.pin(r)}
+        out=self.registry.add(new)
+        self.registry.review(new["id"],new["version"],out["sha256"],"rejected","fixture","evidence","limits")
         self.assertEqual(self.registry.search(["audio.spatial"])["matches"][0]["record"],r)
 
 if __name__=="__main__":
