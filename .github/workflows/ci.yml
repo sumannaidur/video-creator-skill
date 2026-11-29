@@ -79,10 +79,18 @@ jobs:
         working-directory: ${{ runner.temp }}
         env:
           VC_CHROME: /usr/bin/google-chrome
+          VC_PROFILE_ARTIFACTS: ${{ runner.temp }}/paper-profile-comparison
         run: python "$PKG/scripts/tests/run_all.py" --only core,node,browser,ffmpeg --json "$RUNNER_TEMP/test-results-${{ matrix.where }}.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: test-results-${{ matrix.where }}
           path: ${{ runner.temp }}/test-results-${{ matrix.where }}.json
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: paper-profile-comparison-${{ matrix.where }}
+          path: ${{ runner.temp }}/paper-profile-comparison
           if-no-files-found: warn
