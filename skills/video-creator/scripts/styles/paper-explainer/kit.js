@@ -560,6 +560,42 @@
     };
     return {at,render,boundaries:()=>rows.map(row=>row.map(p=>p.slice()))};
   }
+  // P042.4A: opt-in stock-figure facial artwork from normalized performance channels.
+  function figureFace(face={}, {id, hair='#2f2621'}={}) {
+    if(typeof id!=='string'||!/^[a-z][a-z0-9-]{0,63}$/.test(id))fail('figureFace needs unique id');
+    if(typeof hair!=='string'||!/^#[0-9a-f]{6}$/i.test(hair))fail('figureFace hair must be six-digit hex');
+    if(!face||typeof face!=='object'||Array.isArray(face))fail('invalid figure face');
+    const channel=(name,lo,hi)=>{
+      const v=num(face[name]??0,'figure face '+name);
+      if(v<lo||v>hi)fail('figure face channel outside range: '+name);
+      return v;
+    };
+    const gx=channel('gazeX',-1,1),gy=channel('gazeY',-1,1);
+    const eye=(side,x,rx,ry,pr)=>{
+      const lid=channel('lid'+side,0,1),brow=channel('brow'+side,-1,1);
+      const y=100+4*lid,aperture=ry*(1-lid),cid=id+'-eye-'+side;
+      const px=x+(rx-pr-1)*gx,py=100+(ry-pr-1)*gy;
+      let out='';
+      if(aperture>.001){
+        const shape='<ellipse cx="'+x+'" cy="'+f(y)+'" rx="'+rx+'" ry="'+f(aperture)+'"/>';
+        out+='<clipPath id="'+cid+'">'+shape+'</clipPath><g clip-path="url(#'+cid+')">'+
+          '<rect x="'+(x-rx)+'" y="'+(100-ry)+'" width="'+(2*rx)+'" height="'+(2*ry+5)+'" fill="#fff"/>'+
+          '<circle cx="'+f(px)+'" cy="'+f(py)+'" r="'+pr+'" fill="#2a2420"/>'+
+          '<circle cx="'+f(px+1.5)+'" cy="'+f(py-2)+'" r="1.4" fill="#fff"/></g>';
+      }
+      const ey=y+aperture;
+      out+='<path d="M'+(x-rx)+' '+f(ey)+'Q'+x+' '+f(ey+2*lid)+' '+(x+rx)+' '+f(ey)+'" fill="none" stroke="#2a2420" stroke-width="2" stroke-linecap="round" opacity="'+f(.22+.78*lid)+'"/>';
+      const by=83-4*brow;
+      out+='<path d="M'+(x-rx)+' '+f(by+2)+'Q'+x+' '+f(by-4-2*brow)+' '+(x+rx)+' '+f(by+2)+'" stroke="'+hair+'" stroke-width="3.5" fill="none" stroke-linecap="round"/>';
+      return out;
+    };
+    const smile=channel('smile',-1,1),open=channel('mouthOpen',0,1),round=channel('mouthRound',0,1),wide=channel('mouthWide',0,1);
+    const half=15*(1-.48*round)+3*wide,cy=135,cx=162,corner=cy-3*smile,mid=cy+4*smile;
+    const top=mid-open*(3+4*round),bottom=mid+open*(9+5*round);
+    const m='M'+f(cx-half)+' '+f(corner)+'Q'+cx+' '+f(top)+' '+f(cx+half)+' '+f(corner)+'Q'+cx+' '+f(bottom)+' '+f(cx-half)+' '+f(corner)+'Z';
+    return eye('Left',170,9,11,5)+eye('Right',138,7,10,4)+
+      '<path d="'+m+'" fill="'+(open>.02?'#6b2f2a':'none')+'" stroke="#6b2f2a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>';
+  }
   // A posable cut-paper figure in a shared 300x640 viewBox (stand on y≈630, facing right in three-quarter view). Returns
   // the parts as markup plus transform origins (CSS, relative to the part box) for the engine's `origin` option, so the
   // topic can place body, head, near arm and eyelids as separate objects at the same position and width:
@@ -584,15 +620,16 @@
     const eyes = `<ellipse cx="170" cy="100" rx="9" ry="11" fill="#ffffff"/><circle cx="173" cy="101" r="6" fill="#2a2420"/><circle cx="175" cy="98" r="2" fill="#ffffff"/>` +
       `<ellipse cx="138" cy="100" rx="7" ry="10" fill="#ffffff"/><circle cx="141" cy="101" r="5" fill="#2a2420"/><circle cx="142.5" cy="98.5" r="1.6" fill="#ffffff"/>`;
     const mouths = {smile: 'M146 134C154 144 170 144 178 132', open: 'M148 132C154 148 172 148 178 130Z', flat: 'M150 136H176'};
-    const head =
+    const headShell =
       C('M136 146L136 172L172 172L170 144Z', shade(skin)) +
       C('M104 98C104 62 128 40 156 40C186 40 206 62 206 96C206 108 212 116 214 124C214 130 206 132 204 136C200 156 182 168 158 168C126 168 104 140 104 98Z', skin, {rim: .5}) +
       C('M110 104C102 102 98 112 104 122C108 128 116 126 118 120Z', shade(skin)) +
       `<path d="M106 92C104 60 130 38 158 40C178 42 194 52 200 68C186 60 160 60 140 66C130 72 120 86 118 104C114 100 110 96 106 92Z" fill="${hair}"/>` +
       (cap ? C('M98 70C98 40 126 22 158 22C188 22 208 40 208 66L98 74Z', cap) + C('M190 62C214 60 236 64 244 72C232 78 212 78 196 74Z', shade(cap)) + `<rect x="100" y="66" width="108" height="8" rx="3" fill="${shade(cap)}"/>` : '') +
-      eyes + `<path d="M160 84Q170 78 182 84M128 86Q138 80 148 86" stroke="${hair}" stroke-width="4" fill="none" stroke-linecap="round"/>` +
-      `<path d="M188 104C196 114 198 122 190 124" stroke="${shade(skin)}" stroke-width="3.5" fill="none" stroke-linecap="round"/>` +
-      `<ellipse cx="184" cy="124" rx="10" ry="6" fill="#e0776b" opacity=".35"/><ellipse cx="128" cy="122" rx="9" ry="6" fill="#e0776b" opacity=".3"/>` +
+      '';
+    const faceDetail = `<path d="M188 104C196 114 198 122 190 124" stroke="${shade(skin)}" stroke-width="3.5" fill="none" stroke-linecap="round"/>` +
+      `<ellipse cx="184" cy="124" rx="10" ry="6" fill="#e0776b" opacity=".35"/><ellipse cx="128" cy="122" rx="9" ry="6" fill="#e0776b" opacity=".3"/>`;
+    const head = headShell + eyes + `<path d="M160 84Q170 78 182 84M128 86Q138 80 148 86" stroke="${hair}" stroke-width="4" fill="none" stroke-linecap="round"/>` + faceDetail +
       `<path d="${mouths[mouth] ?? mouths.smile}" stroke="#6b2f2a" stroke-width="4" fill="${mouth === 'open' ? '#6b2f2a' : 'none'}" stroke-linecap="round"/>`;
     const blink = `<path d="M160 90C164 86 178 86 182 92L182 104C176 110 164 110 160 104Z" fill="${skin}"/><path d="M160 104C166 110 176 110 182 104" stroke="#2a2420" stroke-width="2.5" fill="none"/>` +
       `<path d="M130 92C134 88 144 88 146 94L146 104C142 110 132 110 130 104Z" fill="${skin}"/><path d="M130 104C134 109 142 109 146 104" stroke="#2a2420" stroke-width="2.5" fill="none"/>`;
@@ -601,7 +638,9 @@
       C('M194 284C200 272 214 272 220 282L252 318C258 328 248 338 240 332L200 302Z', shirt) +
       C('M240 316C252 308 268 314 270 328C272 340 260 348 248 344C242 342 236 334 238 326Z', skin) +
       `<path d="M200 214C204 240 204 262 202 286" stroke="#000000" stroke-opacity=".12" stroke-width="4" fill="none"/>`;
-    return {body, head, arm, blink, origin: {arm: `${(198 / 300 * 100).toFixed(1)}% ${(196 / 640 * 100).toFixed(1)}%`, head: `${(156 / 300 * 100).toFixed(1)}% ${(168 / 640 * 100).toFixed(1)}%`}, viewBox: '0 0 300 640'};
+    // Reuse the already-built shell. Stable IDs and no cut()/counter calls during headAt.
+    const headAt = (face={}, {id}={}) => headShell + figureFace(face,{id,hair}) + faceDetail;
+    return {body, head, headAt, arm, blink, origin: {arm: `${(198 / 300 * 100).toFixed(1)}% ${(196 / 640 * 100).toFixed(1)}%`, head: `${(156 / 300 * 100).toFixed(1)}% ${(168 / 640 * 100).toFixed(1)}%`}, viewBox: '0 0 300 640'};
   };
 
   // ---------- P023.1 craft: hand-cut paper (extracted from E21; reference study: layered cut-paper illustration) ----------

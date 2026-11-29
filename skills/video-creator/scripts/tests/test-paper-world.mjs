@@ -533,3 +533,18 @@ for(const bad of [{center:[NaN,0]},{keys:[{t:1,radii:Array(8).fill(1)},{t:1,radi
   assert.throws(()=>radialMorph({center:[100,100],keys:radialKeys,...bad}),/Paper kit:/);
 }
 console.log('Paper radial transformation: passed');
+
+const stock=sandbox.paperKit.art.figure({cap:null});
+const neutralHead=stock.headAt({}, {id:'test-face'});
+const gazeHead=stock.headAt({gazeX:1,gazeY:-1,browLeft:1},{id:'test-face'});
+const closedHead=stock.headAt({lidLeft:1,lidRight:1},{id:'test-face'});
+assert.notEqual(neutralHead,gazeHead);
+assert.notEqual(neutralHead,stock.headAt({smile:1,mouthOpen:.5},{id:'test-face'}));
+assert.ok(neutralHead.includes('test-face-eye-Left'));
+assert.ok(!closedHead.includes('test-face-eye-Left'));
+assert.equal(stock.headAt({}, {id:'test-face'}),neutralHead);
+assert.throws(()=>stock.headAt({gazeX:2},{id:'test-face'}),/outside range/);
+assert.throws(()=>stock.headAt({mouthOpen:NaN},{id:'test-face'}),/number/);
+assert.throws(()=>stock.headAt({}),/unique id/);
+assert.ok(stock.head.includes('M160 84Q170 78 182 84'));
+console.log('Paper stock figure expressive head: passed');
