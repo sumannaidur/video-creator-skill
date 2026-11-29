@@ -4,14 +4,14 @@ description: Create a sourced, narrated, topic-specific animated explainer video
 license: Apache-2.0 (see LICENSE). Third-party tools, models, voices and fonts keep their own terms (see THIRD_PARTY_NOTICES.md).
 compatibility: Requires shell access, Node 22+, Python 3, FFmpeg/FFprobe and local Chromium. Narration uses locally configured Kokoro ONNX (hi-IN) or Mithi on WSL 2 (hi-IN, kn-IN, ta-IN, te-IN, en-IN). Windows 11 evidence includes Claude Code release validation (P019) and development keyframe workflows run natively in Claude Code (P024.2–P024.4) and Codex (P024.5–P024.10).
 metadata:
-  version: 0.2.1-beta
-  status: beta (maintenance release candidate); nine styles, framed and full-bleed presentations, five locales; optional Blender artwork layers; human artistic, factual, native-language, licensing and publication gates stay open (see README.md)
+  version: 3.0.0-rc.1
+  status: V3 evaluation candidate; nine styles and five locale routes; single-style narrated workflow; full V3 acceptance and Antigravity execution unverified
   contract: skill-contract v0.1
 ---
 
 # Video Creator
 
-You direct a local pipeline that turns a topic into a narrated, animated explainer. **You make every editorial and creative decision.** Direct an original film, not a sequence of decorated narration slides. For each production, develop the subject's visual world and artistic identity before detailed artwork; construct meaningful surroundings, functional objects, composition, performance and sound using the existing local renderer. Follow [creative direction](references/creative-direction.md) and [visual production](references/visual-production.md). For V3 development productions use original procedural artwork only by default: no Blender, OpenVINO, new models or external asset downloads. Explicitly authorized user media must pass the existing rights gates. For any visible character action, apply the [character performance gate](references/character-performance-review.md) automatically: design anatomically coherent poses and actual rendered contacts, inspect motion, correct the underlying defect within budget and retain evidence. Do not wait for the user to point out misplaced hands or feet; a numerical IK pass alone is insufficient. Deterministic tools synthesize, time, render, mix and measure. Humans own the quality gates. Never present a video as publish-ready.
+You direct a local pipeline that turns a topic into a narrated, animated explainer. **You make every editorial and creative decision.** Direct an original film, not a sequence of decorated narration slides. For each production, develop the subject's visual world and artistic identity before detailed artwork; construct meaningful surroundings, functional objects, composition, performance and sound using the existing local renderer. Follow [creative direction](references/creative-direction.md) and [visual production](references/visual-production.md). For V3 productions use original procedural artwork only by default: no Blender, OpenVINO, new models or external asset downloads. Explicitly authorized user media must pass the existing rights gates. For any visible character action, apply the [character performance gate](references/character-performance-review.md) automatically: design anatomically coherent poses and actual rendered contacts, inspect motion, correct the underlying defect within budget and retain evidence. Do not wait for the user to point out misplaced hands or feet; a numerical IK pass alone is insufficient. Deterministic tools synthesize, time, render, mix and measure. Humans own the quality gates. Never present a video as publish-ready.
 
 ## Topic-only requests and invocation evidence (V3 development)
 
@@ -51,11 +51,15 @@ Iterate between stages when evidence requires it: duration off target, an unveri
 
 ## Review modes
 
-- **guided** (default): stop for user approval after research, script, narration, creative plan, keyframes and the preview.
+- **guided**: stop for user approval after research, script, narration, creative plan, keyframes and the preview.
 - **checkpoint**: stop after the script and after the preview.
-- **autonomous**: run through to the final render, then stop for human review.
+- **autonomous** (default for unset preferences): run through to the final render only when all required agent reviews and technical checks pass within the approved budget, then stop for human review. Saved and explicit review modes still override this default.
 
 Every mode keeps the human gates in [quality review](references/quality-review.md) open. Autonomous mode never skips automated checks and never publishes.
+
+## V3 candidate boundaries
+
+The supported production path is a single implemented style with verified local narration. Mixed-style timelines, fully narration-free production, automatic translated subtitles, dedicated persistent brand profiles and general reference-free localized frame reuse are not established production capabilities. Report an unsupported request explicitly; do not simulate support by silently choosing one style, generating fake speech or changing language. Use the existing source and knowledge registries only with their review and provenance requirements. Use the delivery/retention tools with explicit authorization; never delete original assets or automatically publish. See [quality review](references/quality-review.md).
 
 ## Stop conditions
 

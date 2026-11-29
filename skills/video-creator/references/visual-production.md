@@ -43,6 +43,10 @@ Follow [character performance review](character-performance-review.md) for every
 - **Paper stage coordinates (P041.3A):** use `stageLayout: 'final'` and `ctx.stage` for new stage-sized artwork; see the [Paper coordinate contract](styles/paper-explainer.md#final-stage-coordinates-p0413a-paper-only). The canvas and framed stage are not interchangeable. Align contacting pieces in a common coordinate space and verify actual rendered anchors.
 - **Timing:** every state is a pure function of time. Seed any variation; no randomness at render time.
 
+## Diagnostic scope and actual visual coverage (P041.5–P041.6 candidate)
+
+During incremental construction, explicitly list authored and placeholder shots, their cue IDs, and the diagnostic time window in the existing review note. Placeholder labels are not authored explanatory actions even when their cue visibility checks pass. Do not count placeholder or out-of-window cues as visually reviewed. Before the whole-sequence production preview, replace all placeholders and verify each essential beat against actual visible action, not merely its registered cue. Compare the current plan, source hash, rendered preview identity and the beat-to-shot review. Record the visible relationship, critical time range, observation and passed/failed/unreviewed status. Missing evidence, unresolved material defects or placeholder artwork block agent acceptance. A diagnostic contact sheet cannot establish continuous motion or listening quality. The technical QA tools do not yet enforce these subjective judgments; preserve the distinction.
+
 ## Production loop
 
 1. Build one shot at a time. Render keyframes only with the packaged renderer (`scripts/render.mjs --keys-only`; see [rendering](rendering.md)). Cue, layout and repeatability checks run automatically.

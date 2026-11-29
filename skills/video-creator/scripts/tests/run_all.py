@@ -31,6 +31,29 @@ import runtimes  # noqa: E402
 PY, NODE = [sys.executable, "-I"], "node"
 # (file, category, requirements, runtime provider argument)
 SUITES = [
+    ("test_artifact_inventory.py", "core", [], None),
+    ("test_cleanup_plan.py", "core", [], None),
+    ("test_cleanup_purge.py", "core", [], None),
+    ("test_cleanup_quarantine.py", "core", [], None),
+    ("test_cleanup_restore.py", "core", [], None),
+    ("test_edit_impact.py", "core", [], None),
+    ("test_knowledge.py", "core", [], None),
+    ("test_pixel_diagnostics.py", "core", [], None),
+    ("test_reconstruction_audit.py", "core", [], None),
+    ("test_recovery_inspect.py", "core", [], None),
+    ("test_resource_budget.py", "core", [], None),
+    ("test_resource_probe.py", "core", [], None),
+    ("test_revision.py", "core", [], None),
+    ("test_revision_compare.py", "core", [], None),
+    ("test_revision_seed.py", "core", [], None),
+    ("test_shot_isolation.py", "core", [], None),
+    ("test_source_restore.py", "core", [], None),
+    ("test_audio_profile.py", "ffmpeg", ["ffmpeg"], None),
+    ("test_mix_preflight.py", "ffmpeg", ["ffmpeg"], None),
+    ("test-render-batch.mjs", "node", ["node", "ffmpeg"], None),
+    ("test-render-memory.mjs", "node", ["node"], None),
+    ("test-resource-guard.mjs", "node", ["node"], None),
+    ("test_source_snapshot.mjs", "node", ["node"], None),
     ("test_asset_registry.py", "core", [], None),
     ("test_dialogue.py", "core", [], None),
     ("test_plan.py", "core", [], None), ("test_project.py", "core", [], None), ("test_mithi_timing.py", "core", [], None),
@@ -52,7 +75,7 @@ SUITES = [
     ("test_narration_stage.py", "runtime", ["runtime:kokoro-onnx"], "kokoro-onnx"), ("test_narration.py", "runtime", ["runtime:kokoro-onnx"], "kokoro-onnx"),
     ("smoke_integration.py", "runtime", ["node", "browser", "ffmpeg", "runtime:kokoro-onnx"], "kokoro-onnx"),
 ]
-HELPERS = {"cinematic_chai.mjs": "opt-in P028.2 visual benchmark; run manually with Node and Chromium", "test_sync.py": "called by test_audio.py with its fixtures", "README.md": "documentation", "run_all.py": "this runner"}
+HELPERS = {"capture_probe.mjs": "opt-in independent browser capture diagnostic; needs explicit arguments", "pixel_diagnostics.py": "command-line RGB comparison helper; covered by test_pixel_diagnostics.py", "cinematic_chai.mjs": "opt-in P028.2 visual benchmark; run manually with Node and Chromium", "test_sync.py": "called by test_audio.py with its fixtures", "README.md": "documentation", "run_all.py": "this runner"}
 CHROME = [os.environ.get("VC_CHROME"), "C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
           "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome",
           "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]   # the same list as scripts/lib/chrome.mjs

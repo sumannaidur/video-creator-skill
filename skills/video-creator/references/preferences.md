@@ -34,7 +34,7 @@ python scripts/preferences.py resolve [key=value ...] [--check] [--runtime provi
 | `captions.subtitle_files` | subset of `["srt", "vtt"]` | `["srt", "vtt"]` |
 | `music.enabled`, `music.level` | true / false; `subtle`, `moderate` | true, `subtle` |
 | `sfx.enabled`, `sfx.density` | true / false; `sparse`, `moderate` | true, `sparse` |
-| `review_mode` | `guided`, `checkpoint`, `autonomous` | `guided` |
+| `review_mode` | `guided`, `checkpoint`, `autonomous` | `autonomous` |
 | `output_dir` | a path outside the Skill package | `null` |
 | `cost_policy` | `local-only`, `local-plus-free-network` (paid services are never an option) | `local-only` |
 | `presentation` | `auto` (the topic decides; framed unless the topic authors full-bleed), `framed` (each style's stage and caption panel), `full-bleed` (artwork fills the frame, short word captions, optional hook; see [rendering](rendering.md#presentation-modes-topicpresentation)) | `auto` |

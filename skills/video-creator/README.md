@@ -1,10 +1,12 @@
-# Video Creator: Agent Skill, v0.2.1-beta
+# Video Creator: Agent Skill, v3.0.0-rc.1
 
 Video Creator is an Agent Skill that turns a topic into a **sourced, narrated, animated explainer video**. Everything runs with free, local, CPU-first tools; no paid service or API is required.
 
 The agent makes the editorial and creative decisions: research, script, art direction, shots and motion. Packaged deterministic tools synthesize speech, time it, render, mix and measure. Humans own the quality gates.
 
-> **Permanent quality objective:** meet or exceed professional animation references through original, topic-specific artistic direction. The v0.2.0 beta does **not** claim that level yet; see [Known limitations](#known-limitations).
+> **Permanent quality objective:** meet or exceed professional animation references through original, topic-specific artistic direction. The V3 candidate does **not** claim that level yet; see [Known limitations](#known-limitations).
+
+**V3 evaluation candidate:** not a stable release. The historical capability evidence below does not prove V3 acceptance. Original procedural artwork is the V3 default; legacy Blender and external-asset references do not authorize new use. Existing saved preferences are preserved; unset review mode defaults to autonomous with all review gates intact. Antigravity discovery and production must be tested on the actual host. Single-style narration remains the supported production path; mixed-style and narration-free delivery are not established.
 
 ## Contents
 
@@ -21,7 +23,7 @@ The agent makes the editorial and creative decisions: research, script, art dire
   - Unified `qa.py`.
 - `scripts/tests/`: optional, self-contained validation suites. Each copies the package to a temporary folder first.
 
-## Capability matrix (v0.2.1-beta)
+## Capability matrix (historical evidence; V3 candidate)
 
 | Area | Supported | Validation level |
 |---|---|---|

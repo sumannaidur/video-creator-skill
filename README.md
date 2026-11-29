@@ -2,7 +2,7 @@
 
 **Turn a topic into a sourced, narrated, animated explainer video, using free local tools on your own computer.**
 
-> **Status: v0.2.1-beta maintenance release candidate (not yet published). The latest published prerelease is [v0.2.0-beta](https://github.com/sumannaidur/video-creator-skill/releases/tag/v0.2.0-beta).** The pipeline works end to end, but the output is **not** artistically validated and **not** production-ready. Every video it makes still needs human review: artistic, factual, native-language, licensing and publication. See [Known limitations](#known-limitations).
+> **Status: v3.0.0-rc.1 evaluation candidate on dev (not published). The existing published release is unchanged.** The pipeline works end to end, but the output is **not** artistically validated and **not** production-ready. Every video it makes still needs human review: artistic, factual, native-language, licensing and publication. See [Known limitations](#known-limitations).
 
 Video Creator is an [Agent Skill](https://agentskills.io): a folder of instructions (`SKILL.md`), reference guides and scripts that an AI coding agent such as Claude Code or Codex loads when you ask for an explainer video.
 - **The agent decides** what to say and show: research, script, art direction, shots, motion, captions and sound.
@@ -10,6 +10,8 @@ Video Creator is an [Agent Skill](https://agentskills.io): a folder of instructi
 - **You** review and approve.
 
 ---
+
+For the complete V3 requirements audit, open [V3 release readiness](docs/v3/release-readiness.md). For the new host validation procedure, see [Antigravity evaluation](docs/v3/antigravity.md). Stable publication remains gated on acceptance.
 
 ## Contents
 
@@ -64,9 +66,9 @@ Each video is a **project folder** outside the Skill, with a ledger (`project.js
 | 7 | Review and delivery | Unified QA; human review and publication remain separate approvals |
 
 **Review modes:**
-- `guided` (default): stops for your approval after each major stage.
+- `guided`: stops for your approval after each major stage.
 - `checkpoint`: stops after the script and the preview.
-- `autonomous`: runs to the final render, then stops for human review.
+- `autonomous` (default for unset preferences): runs within approved scope and required review gates, then stops for human review.
 
 ## Visual styles
 

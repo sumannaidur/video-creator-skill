@@ -39,7 +39,7 @@ DEFAULTS = {
     "captions": {"enabled": True, "burn_in": True, "subtitle_files": ["srt", "vtt"]},
     "music": {"enabled": True, "level": "subtle"},
     "sfx": {"enabled": True, "density": "sparse"},
-    "review_mode": "guided",
+    "review_mode": "autonomous",
     "output_dir": None,
     "cost_policy": "local-only",
     "presentation": "auto",
