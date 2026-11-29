@@ -176,10 +176,19 @@ def main():
         status = "passed" if code == 0 and (not counts or counts[1] == 0) else "failed"
         row = dict(suite=f, category=cat, status=status, seconds=round(time.time() - t0, 1), checks=dict(zip(("passed", "failed", "skipped"), counts)) if counts else None)
         if status == "failed":
-            row["tail"] = out.strip().splitlines()[-5:]
+            row["exit_code"] = code
+            # Preserve the exception headline as well as its stack. A five-line
+            # tail previously retained only the stack and hid browser startup errors.
+            row["tail"] = out.strip()[-8192:].splitlines()[-40:]
         rows.append(row)
         detail = f"{counts[0]} passed, {counts[1]} failed, {counts[2]} skipped" if counts else "no check summary"
         print(f"{status.upper():7} {f} ({detail}; {row['seconds']} s)", flush=True)
+        if status == "failed":
+            print(f"  exit_code={code}; diagnostic output tail:", flush=True)
+            for line in row["tail"]:
+                # Prefix lines so subprocess output cannot be interpreted as a
+                # GitHub Actions workflow command at the start of a line.
+                print("  | " + line, flush=True)
     n = lambda st: sum(r["status"] == st for r in rows)
     inner_skipped = sum((r.get("checks") or {}).get("skipped", 0) for r in rows)
     print(f"\nSuites: {n('passed')} passed, {n('failed')} failed, {n('skipped')} skipped (of {len(rows)}). Checks skipped inside passing suites: {inner_skipped}.")

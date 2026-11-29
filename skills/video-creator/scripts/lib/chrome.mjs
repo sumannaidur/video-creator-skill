@@ -28,19 +28,48 @@ export const LOCAL_SCHEMES = /^(file|data|blob|about):/i;
 const redactUrl = url => { try { const u = new URL(url); return `${u.protocol}//${u.host}${u.pathname}`; } catch { return String(url).split('?')[0]; } };
 
 export async function launch({chrome, width, height, browserArgs = []}) {
+  const executable = findChrome(chrome);
   const profile = await mkdtemp(join(tmpdir(), 'vc-chrome-'));
-  const browser = spawn(findChrome(chrome), ['--headless', '--remote-debugging-port=0', '--no-first-run',
+  const browser = spawn(executable, ['--headless', '--remote-debugging-port=0', '--no-first-run',
     '--no-default-browser-check', '--disable-background-networking', '--user-data-dir=' + profile,
-    '--host-resolver-rules=MAP * ~NOTFOUND', ...browserArgs, 'about:blank'], {windowsHide: true, stdio: 'ignore'});
-  let ws;
-  const close = async () => { ws?.close(); browser.kill(); await rm(profile, {recursive: true, force: true}).catch(() => {}); };
+    '--host-resolver-rules=MAP * ~NOTFOUND', ...browserArgs, 'about:blank'], {windowsHide: true, stdio: ['ignore', 'ignore', 'pipe']});
+  let ws, spawnError, exited = false, exitInfo = null, stderrTail = '';
+  // Drain stderr throughout the session; retain only a bounded startup diagnostic.
+  browser.stderr.setEncoding('utf8');
+  browser.stderr.on('data', chunk => { stderrTail = (stderrTail + chunk).slice(-4096); });
+  browser.on('error', error => { spawnError = error; });
+  browser.once('exit', (code, signal) => { exited = true; exitInfo = {code, signal}; });
+  const startupError = reason => Object.assign(new Error(
+    'Chrome DevTools did not start: ' + reason +
+    (exitInfo ? ' (exit ' + JSON.stringify(exitInfo) + ')' : '') +
+    (stderrTail.trim() ? '\nChromium stderr (tail):\n' + stderrTail.trim() : '\nNo Chromium stderr captured.')
+  ), {code: 'browser-startup'});
+  let closing;
+  const close = () => closing ??= (async () => {
+    ws?.close();
+    if (!exited && !spawnError) {
+      // Register the listener before requesting termination. Bound the wait;
+      // do not claim that Chrome's descendant processes have all exited.
+      const stopped = new Promise(resolve => {
+        const timer = setTimeout(done, 2000);
+        function done() { clearTimeout(timer); browser.off('exit', done); browser.off('error', done); resolve(); }
+        browser.once('exit', done); browser.once('error', done);
+      });
+      browser.kill();
+      await stopped;
+    }
+    browser.stderr.destroy();
+    await rm(profile, {recursive: true, force: true}).catch(() => {});
+  })();
   try {
     let port;
     for (let attempt = 0; attempt < 100 && !port; attempt++) {
+      if (spawnError) throw startupError(spawnError.message);
+      if (exited) throw startupError('browser exited before port discovery');
       port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '')).split('\n')[0];
       if (!port) await delay(100);
     }
-    if (!port) throw new Error('Chrome DevTools did not start');
+    if (!port) throw startupError('DevToolsActivePort not discovered within 100 polls');
     const targets = await fetch(`http://127.0.0.1:${port}/json/list`, {signal: AbortSignal.timeout(5000)}).then(r => r.json());
     ws = new WebSocket(targets.find(t => t.type === 'page').webSocketDebuggerUrl);
     await once(ws, 'open');
