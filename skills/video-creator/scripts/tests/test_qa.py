@@ -763,6 +763,117 @@ st = {k: v["status"] for k, v in rep.get("technical", {}).get("checks", {}).item
 check("changed artifacts make stages and captions stale and revoke approvals", code == 1 and st.get("stage:visual-production") == "stale"
       and st.get("captions") == "stale" and rep["human_review"]["status"] != "approved" and rep["publication"]["ready"] is False, statuses=st)
 
+# P042.6B: real preview -> guarded full-scale -> ledger -> QA, at small native
+# delivery size. Synthetic fixture assertions exercise routing, NOT human playback.
+# Keep the existing legacy/recovery regressions above unchanged.
+if not any((opts.reconstruct, opts.retention_lifecycle, opts.editing_benchmark,
+            opts.platform_adaptation, opts.delivery_package)):
+    made = py(S / "project.py", "init", "--root", work / "projects", "--topic", "synthetic preview gate", "--config", cfg, "--production")
+    assert made.returncode == 0, made.stderr
+    G = Path(json.loads(made.stdout)["created"]["project"])
+    complete(G, "research", [write(G, "research/claims.json", {"claims": [{"id":"c1", "claim":"fixture", "status":"verified", "sources":["S1"]}]}),
+                             write(G, "research/sources.json", {"sources":[{"id":"S1","title":"synthetic fixture"}]})])
+    complete(G, "script", [write(G, "script/script.json", {"generic":True})])
+    gwav, gtl = narration(G, [SEG1, SEG2])
+    complete(G, "narration", [gwav, gtl])
+    resolve_plan(G, gtl)
+    assert py(S / "captions.py", "build", G).returncode == 0
+    assert py(S / "project.py", "start", G, "visual-production").returncode == 0
+    dims = ("--width", "540", "--height", "960", "--fps", "24")
+    pre = "qa/preflight/preflight.json"
+    node("preflight.mjs", "--out", G / "qa/preflight", *dims[:4], project=G)
+    def gated(out, *extra):
+        return subprocess.run(["node", str(S / "render.mjs"), "--project", str(G), "--topic", str(TOPIC),
+            "--timeline", "narration/narration.timeline.json", "--plan", "plan/resolved-plan.json",
+            "--captions", "captions/captions.json", "--out", str(G / out), "--preflight", pre,
+            *dims, *map(str, extra)], capture_output=True, text=True, encoding="utf-8")
+    denied = gated("render/missing-review")
+    check("production capture without preview review is refused before output creation",
+          denied.returncode != 0 and "preview-review-invalid" in denied.stderr
+          and not (G / "render/missing-review").exists(), error=denied.stderr[-250:])
+    preview = gated("render/preview", "--scale", ".5")
+    assert preview.returncode == 0, preview.stdout + preview.stderr
+    pe_path = "render/preview/video-evidence.json"
+    pv_path = "render/preview/video.mp4"
+    pe = evidence(G / pe_path)
+    check("whole synthetic preview has matching media hash, full shot coverage and lower scale",
+          pe["media"]["sha256"] == digest(G / pv_path) and pe["output"] == [270,480]
+          and pe["failures"] == [] and pe["frames"] == 125 and "window" not in pe
+          and set(pe["shotsSeen"]) == {"open","close"})
+    review_path = "visual/preview-review.json"
+    # Test-only declaration to exercise acceptance of a well-formed record.
+    # It is explicitly NOT an assertion that a human or agent watched this fixture.
+    review = dict(schema="video-creator.preview-review",version=1,status="passed",
+        method="continuous-playback", reviewer="synthetic contract fixture (no actual viewer)",
+        summary="Automated positive-path test only; artistic review not performed.",
+        audioReview="unreviewed",placeholders=[],
+        evidence=dict(path=pe_path,sha256=digest(G / pe_path)),
+        video=dict(path=pv_path,sha256=digest(G / pv_path)),
+        shots=[dict(id=s["id"],status="passed",visibleAction="fixture shape reveal",
+                    meaning="synthetic contract exercise",observation="test declaration, not a viewing result") for s in pe["shots"]],
+        joins=[dict(from_=a["id"],to=b["id"],status="passed",observation="synthetic cut declaration") for a,b in zip(pe["shots"],pe["shots"][1:])])
+    for row in review["joins"]:
+        row["from"] = row.pop("from_")
+    write(G, review_path, review)
+    # Change bytes in a disposable copy, never the original reviewed preview.
+    bad_video = "render/preview/tampered.mp4"
+    shutil.copyfile(G / pv_path, G / bad_video)
+    with (G / bad_video).open("ab") as stream:
+        stream.write(b"tamper")
+    bad = dict(review,video=dict(review["video"],path=bad_video))
+    bad_path = "visual/tampered-review.json"
+    write(G,bad_path,bad)
+    denied = gated("render/tampered", "--preview-review", bad_path)
+    check("production capture refuses changed preview media",
+          denied.returncode != 0 and "preview video hash or size mismatch" in denied.stderr
+          and not (G / "render/tampered/video.mp4").exists(), error=denied.stderr[-250:])
+    done = gated("render/final", "--preview-review", review_path)
+    assert done.returncode == 0, done.stdout + done.stderr
+    fe_path = "render/final/video-evidence.json"
+    fv_path = "render/final/video.mp4"
+    fe = evidence(G / fe_path)
+    pin = fe["previewReview"]
+    check("actual full-scale small-canvas render records declared review and exact preview pins",
+          fe["output"] == [540,960] and fe["media"]["sha256"] == digest(G / fv_path)
+          and pin["status"] == "declared-passed" and pin["reviewSha256"] == digest(G / review_path)
+          and pin["evidenceSha256"] == digest(G / pe_path) and pin["videoSha256"] == digest(G / pv_path)
+          and pin["shots"] == 2 and pin["joins"] == 1)
+    outputs = [fe_path, fv_path, review_path, pe_path, pv_path, pre,
+               "captions/captions.json","captions/captions.srt","captions/captions.vtt",
+               "render/final/" + fe["sourceSnapshot"]["path"]]
+    def visual_complete(items):
+        return py(S / "project.py","complete",G,"visual-production",
+                  *sum((["--output",G / f] for f in items),[]),"--evidence",G / pre)
+    refused = visual_complete([p for p in outputs if p != pv_path])
+    check("visual completion refuses missing preview output ownership",
+          refused.returncode != 0 and "preview-reviewed" in refused.stderr)
+    completed = visual_complete(outputs)
+    assert completed.returncode == 0, completed.stderr
+    write(G,"audio/mix-spec.json",{"narration":"../narration/narration.wav",
+          "loudness":{"integrated_lufs":-16,"true_peak_db":-1.5},"output":"mix.wav",
+          "video":{"input":"../render/final/video.mp4","output":"final.mp4"}})
+    mixed = py(S / "audio/mix_audio.py", G / "audio/mix-spec.json")
+    assert mixed.returncode == 0, mixed.stdout + mixed.stderr
+    assert py(S / "project.py","start",G,"sound").returncode == 0
+    done = py(S / "project.py","complete",G,"sound","--output",G / "audio/mix.wav",
+              "--output",G / "audio/final.mp4","--evidence",G / "audio/mix.evidence.json")
+    assert done.returncode == 0, done.stderr
+    args = ["--video","audio/final.mp4","--render-evidence",fe_path,"--preflight",pre,"--mix-evidence","audio/mix.evidence.json"]
+    qa_done = py(S / "qa.py","report",G,*args,"--complete")
+    qr = evidence(G / "qa/qa-report.json")
+    check("gated fixture passes delivery QA without human or publication approval",
+          qa_done.returncode == 0 and qr["technical"]["checks"]["production-preview-review"]["status"] == "passed"
+          and qr["human_review"]["status"] == "pending" and qr["publication"]["ready"] is False,
+          blocking=qr["technical"]["blocking"])
+    # Modify a disposable retained review after completion: normal ledger invalidation must cascade.
+    with (G / review_path).open("a",encoding="utf-8") as stream:
+        stream.write("\n")
+    changed = py(S / "project.py","verify",G)
+    states = json.loads(changed.stdout)["stages"] if changed.returncode == 0 else {}
+    check("changed retained review invalidates visual and downstream delivery",
+          states.get("visual-production") == "invalidated" and states.get("sound") == "invalidated"
+          and states.get("review-delivery") == "invalidated")
+
 after = snapshot()
 check("installed package unchanged", before == after, changed=sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))[:5])
 (work / "qa-results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
