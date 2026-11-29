@@ -1,6 +1,6 @@
 """Video Creator project manifest and production stage ledger (standard library only).
 
-  python scripts/project.py init    --root <projects folder> (--topic "<text>" | --topic-file <file>) [--config <resolve.json>] [--capabilities <doctor.json>] [--id <id>]
+  python scripts/project.py init    --root <projects folder> (--topic "<text>" | --topic-file <file>) [--config <resolve.json>] [--capabilities <doctor.json>] [--id <id>] [--production]
   python scripts/project.py show    <project>
   python scripts/project.py next    <project>                                   next resumable stage (or none)
   python scripts/project.py start   <project> <stage> [--input <file> ...]
@@ -209,6 +209,8 @@ def cmd_init(a):
                                 attempts=0, started=None, finished=None, failure=None, invalidated=None, declared_inputs=[]) for n, s in STAGES.items()},
                 approvals=dict(human_review=dict(status="pending"), publication=dict(status="not-approved")),
                 history=[dict(at=now(), event="init")])
+    if a.production:
+        data["production_policy"] = "preview-review-v1"
     atomic_write(folder / "project.json", data)
     return dict(id=pid, project=str(folder))
 
@@ -241,6 +243,40 @@ def evidence_passed(path):
         (isinstance(ev.get("compatibility"), dict) and ev["compatibility"].get("ready") is True)
 
 
+def verify_production_outputs(root, outputs, render_path=None):
+    """Require a renderer-declared full-scale gated delivery and all three retained preview pins.
+    This checks ledger ownership and integrity, not actual human viewing or artistic truth."""
+    pins = {o["path"]: o["sha256"] for o in outputs}
+    if render_path is None:
+        candidates = [p for p in pins if p.endswith("-evidence.json")]
+    else:
+        candidates = [render_path]
+    for path in candidates:
+        if path not in pins:
+            continue
+        try:
+            ev = json.loads((root / path).read_text(encoding="utf-8"))
+            review = ev.get("previewReview") or {}
+            if (ev.get("settings", {}).get("scale") != 1 or "window" in ev or "batch" in ev
+                    or ev.get("failures") != [] or review.get("status") != "declared-passed"
+                    or review.get("schema") != "video-creator.preview-review" or review.get("version") != 1
+                    or review.get("binding") != ev.get("preflight", {}).get("binding")
+                    or not review.get("binding")):
+                continue
+            required = [(review["reviewPath"], review["reviewSha256"]),
+                        (review["evidencePath"], review["evidenceSha256"]),
+                        (review["videoPath"], review["videoSha256"])]
+            name = ev["name"]
+            if Path(name).name != name or not name.endswith(".mp4"):
+                continue
+            required.append(((Path(path).parent / name).as_posix(), ev["media"]["sha256"]))
+            if all(isinstance(h, str) and len(h) == 64 and pins.get(p) == h for p, h in required):
+                return
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            continue
+    raise LedgerError("production visual completion requires a full-scale preview-reviewed render and pinned final video, review, preview evidence and preview video outputs")
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["init", "show", "next", "start", "complete", "fail", "block", "reconfigure", "verify", "approve"])
@@ -249,11 +285,14 @@ def main(argv):
         ap.add_argument("--" + opt)
     ap.add_argument("--output", action="append", default=[]); ap.add_argument("--input", action="append", default=[])
     ap.add_argument("--reject", action="store_true")
+    ap.add_argument("--production", action="store_true", help="init a production with mandatory preview review")
     a = ap.parse_args(argv)
     if a.command == "init":
         if not a.root:
             raise LedgerError("--root is required")
         return dict(created=cmd_init(a))
+    if a.production:
+        raise LedgerError("--production is only valid with init")
     if not a.args:
         raise LedgerError("project folder required")
     root = Path(a.args[0]).resolve()
@@ -291,6 +330,8 @@ def main(argv):
                 if not (root / rel).is_file():
                     raise LedgerError(f"output artifact missing: {rel}")
                 outputs.append(dict(path=rel, sha256=sha(root / rel), bytes=(root / rel).stat().st_size))
+            if name == "visual-production" and d.get("production_policy") == "preview-review-v1":
+                verify_production_outputs(root, outputs)
             if s["inputs_fingerprint"] != expected_fingerprint(d, name, s["declared_inputs"]):
                 raise LedgerError(f"{name}'s inputs changed while it was running; start it again")
             s.update(state="completed", outputs=outputs, finished=now(), invalidated=None,

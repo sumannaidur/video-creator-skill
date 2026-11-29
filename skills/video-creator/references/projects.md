@@ -79,3 +79,7 @@ The artifacts themselves are never deleted. `next` resumes at the earliest unfin
 ## Contextual learning evidence (P036.4)
 
 Use [contextual learning](learning.md) for project-local application reports and pinned snapshots. Declare them among the applicable stage outputs to retain their hashes. Late feedback belongs in separate records; do not mutate completed stage outputs or reopen a stage merely to record a lesson. This convention does not change the ledger schema or enforce semantic learning quality.
+
+## New production review policy (P042.6A)
+
+Initialize new skill-directed productions with `project.py init ... --production`. This persists `production_policy: preview-review-v1` independently of preferences; reconfiguration does not remove it, and revisions inherit it. Use the [structured preview review](rendering.md#structured-preview-review-p0425a) before full-range scale-1 capture. Include the final render evidence and MP4, actual preview review, preview render evidence and preview MP4 in visual-production outputs. Generic preflight success alone cannot complete that stage. Legacy unmarked projects retain their earlier contract; there is no automatic migration or protection against deliberate manifest editing. A declared review is not human approval or publication permission.

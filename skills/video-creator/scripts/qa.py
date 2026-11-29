@@ -208,6 +208,16 @@ def main(argv):
     else:
         r.add("render-media-checks", "passed" if render_ev.get("failures") == [] else "failed", render_ev.get("failures"))
 
+    if data and data.get("production_policy") == "preview-review-v1":
+        # Replay the same retained-output contract for the exact chosen final evidence.
+        sys.path.insert(0, str(SCRIPTS))
+        from project import verify_production_outputs, LedgerError
+        try:
+            verify_production_outputs(project, stages["visual-production"]["outputs"], paths["render-evidence"])
+            r.add("production-preview-review", "passed", "declared review and preview artifacts retained; artistic approval remains separate")
+        except LedgerError as exc:
+            r.add("production-preview-review", "failed", str(exc))
+
     # Captions (reused validator) and burn-in binding.
     caps = cfg.get("captions") or {}
     if not caps.get("enabled", True):

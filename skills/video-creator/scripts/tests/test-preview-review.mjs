@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {verifyPreviewReview} from '../lib/preview-review.mjs';
+import {verifyPreviewReview,requireProductionPreview} from '../lib/preview-review.mjs';
 import {hashFile,preflightBinding,parseArgs} from '../render.mjs';
 const project=await mkdtemp(join(tmpdir(),'vc-preview-review-'));
 try{
@@ -39,5 +39,13 @@ try{
  await assert.rejects(verify(preview,review,r=>({...r,evidence:{...r.evidence,sha256:'c'.repeat(64)}})),/hash mismatch/);
  await writeFile(join(project,'preview.mp4'),'changed bytes');
  await assert.rejects(verify(),/video hash or size/);
- console.log('Preview review contract: 13/13 passed');
+ await put('project.json',{production_policy:'preview-review-v1'});
+ await assert.rejects(requireProductionPreview({project,scale:1}),/production requires/);
+ await requireProductionPreview({project,scale:1,'preview-review':'review.json',preflight:'preflight.json'});
+ await requireProductionPreview({project,scale:.5});
+ await requireProductionPreview({project,scale:1,'keys-only':true});
+ await requireProductionPreview({project,scale:1,window:[0,1]});
+ await put('project.json',{});
+ await requireProductionPreview({project,scale:1});
+ console.log('Preview review contract and production routing: 19/19 passed');
 }finally{await rm(project,{recursive:true,force:true});}

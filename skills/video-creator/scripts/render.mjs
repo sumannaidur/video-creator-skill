@@ -31,7 +31,7 @@ import { CAPTIONS, HIDDEN, loadCaptions } from './lib/captions.mjs';
 import { validatePaths, validateTiming } from './lib/prerender.mjs';
 import { createResourceGuard } from './lib/resource-guard.mjs';
 import { preserveSources } from './lib/source-snapshot.mjs';
-import { verifyPreviewReview } from './lib/preview-review.mjs';
+import { verifyPreviewReview, requireProductionPreview } from './lib/preview-review.mjs';
 
 export const INTERRUPTED = 75, LOCKED = 3, RESOURCE_PAUSED = 76;
 const here = dirname(fileURLToPath(import.meta.url));
@@ -220,6 +220,7 @@ export const preflightBinding = ({inputs, settings, browser}) => hash(JSON.strin
 
 export async function render(argv) {
   const args = parseArgs(argv);
+  await requireProductionPreview(args);
   const elapsed = performance.now();
   let timeline;
   try { timeline = JSON.parse(await readFile(args.timeline, 'utf8')); } catch { die('Timeline is not valid JSON'); }

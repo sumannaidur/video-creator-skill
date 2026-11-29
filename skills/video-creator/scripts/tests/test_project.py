@@ -75,6 +75,18 @@ check("init creates a versioned, uniquely identified project with topic, config 
 code2, out2, err2 = run("init", "--root", projects, "--topic", "x", "--config", cfg, "--id", m["id"])
 code3, out3, err3 = run("init", "--root", pkg / "projects", "--topic", "x")
 check("existing project and in-package root are refused", code2 == 1 and "never overwritten" in err2 and code3 == 1 and "outside the Skill package" in err3)
+# Explicit production policy is separate from the legacy fixture.
+pc, po, pe = run("init", "--root", projects, "--topic", "Production policy fixture", "--production")
+PP = po.get("created", {}).get("project")
+check("production policy is persisted at init", pc == 0 and state(PP).get("production_policy") == "preview-review-v1")
+for stage in ("research", "script", "narration", "creative-plan"):
+    run("start", PP, stage)
+    rc, _, er = run("complete", PP, stage, "--output", artifact(PP, stage + "/test.json", "{}"), "--evidence", evidence(PP, stage))
+    assert rc == 0, er
+run("start", PP, "visual-production")
+rc, _, er = run("complete", PP, "visual-production", "--output", artifact(PP, "visual/test.json", "{}"), "--evidence", evidence(PP, "visual"))
+check("production refuses generic passing visual evidence", rc == 1 and "preview-reviewed" in er and state(PP)["stages"]["visual-production"]["state"] == "running")
+
 
 # Dependency enforcement.
 code, out, err = run("start", P, "script")

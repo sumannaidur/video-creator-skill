@@ -5,6 +5,16 @@ const fail=message=>{throw Object.assign(new Error(message),{code:'preview-revie
 const sha=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const note=v=>typeof v==='string'&&v.trim().length>0&&v.length<=4000;
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+// Production intent is persisted at project initialization; legacy projects and
+// window/keyframe/validation diagnostics keep their old behavior.
+export async function requireProductionPreview(args){
+  let manifest;
+  try{manifest=JSON.parse(await readFile(resolve(args.project,'project.json'),'utf8'));}
+  catch(e){if(e.code==='ENOENT')return;throw e;}
+  if(manifest.production_policy!==undefined&&manifest.production_policy!=='preview-review-v1')fail('unknown production review policy');
+  if(manifest.production_policy==='preview-review-v1'&&args.scale===1&&!args.window&&!args['keys-only']&&!args['validate-only']&&(!args['preview-review']||!args.preflight))
+    fail('production requires --preview-review and --preflight before full-scale rendering');
+}
 export async function verifyPreviewReview({project,reviewFile,expected,bindingFor,hashFile}){
   const root=await realpath(project);
   const inside=path=>{const r=relative(root,path);return r!==''&&!isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+sep);};
@@ -58,6 +68,8 @@ export async function verifyPreviewReview({project,reviewFile,expected,bindingFo
       j.to!==shots[i+1].id||j.status!=='passed'||!note(j.observation)))
     fail('each adjacent shot pair needs a passed continuity observation in sequence order');
   return {schema:r.schema,version:r.version,status:'declared-passed',method:r.method,reviewer:r.reviewer,
-    audioReview:r.audioReview,reviewSha256:await hashFile(reviewPath),evidenceSha256:r.evidence.sha256,
+    audioReview:r.audioReview,reviewPath:relative(root,reviewPath).split(sep).join('/'),
+    evidencePath:relative(root,evPath).split(sep).join('/'),videoPath:relative(root,v.path).split(sep).join('/'),
+    reviewSha256:await hashFile(reviewPath),evidenceSha256:r.evidence.sha256,
     videoSha256:r.video.sha256,binding:expected.preflight.binding,shots:rows.length,joins:joins.length};
 }
