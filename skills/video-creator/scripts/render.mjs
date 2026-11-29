@@ -17,6 +17,7 @@
 //                          same checkpoint as the full render (identical frames, reused later); audio is cut to the same times
 //   --plan <resolved-plan.json>  verified resolved creative plan (project-relative); shot bounds and speech cues come from it
 //   --preflight <preflight.json>  refuse to render unless that preflight passed for exactly this configuration
+//   --preview-review <review.json>  verify declared whole-sequence preview review before full-scale capture (opt-in)
 //   --captions <captions.json>  caption artifact from scripts/captions.py (timing, text, burn-in, line limit); --no-captions hides captions
 //   --options <json>       topic options; --chrome <path> browser; --clean-frames delete checkpoint after validated MP4
 import { spawnSync } from 'node:child_process';
@@ -30,6 +31,7 @@ import { CAPTIONS, HIDDEN, loadCaptions } from './lib/captions.mjs';
 import { validatePaths, validateTiming } from './lib/prerender.mjs';
 import { createResourceGuard } from './lib/resource-guard.mjs';
 import { preserveSources } from './lib/source-snapshot.mjs';
+import { verifyPreviewReview } from './lib/preview-review.mjs';
 
 export const INTERRUPTED = 75, LOCKED = 3, RESOURCE_PAUSED = 76;
 const here = dirname(fileURLToPath(import.meta.url));
@@ -52,7 +54,7 @@ export function parseArgs(argv) {
     args[key] = argv[++i];
   }
   const known = ['topic', 'timeline', 'out', 'project', 'style', 'backend', 'locale', 'font', 'name', 'width', 'height', 'scale', 'fps',
-    'quality', 'crf', 'capture-seeks', 'keys-only', 'validate-only', 'window', 'stop-after', 'batch-frames', 'min-free-memory-mib', 'min-free-disk-mib', 'options', 'chrome', 'clean-frames', 'plan', 'preflight', 'captions', 'no-captions'];
+    'quality', 'crf', 'capture-seeks', 'keys-only', 'validate-only', 'window', 'stop-after', 'batch-frames', 'min-free-memory-mib', 'min-free-disk-mib', 'options', 'chrome', 'clean-frames', 'plan', 'preflight', 'preview-review', 'captions', 'no-captions'];
   for (const key of Object.keys(args)) if (!known.includes(key)) die(`Unknown option --${key}`);
   for (const key of ['topic', 'timeline', 'out']) if (!args[key]) die(`--${key} is required`);
   const num = (key, ok) => { const v = Number(args[key]); if (!Number.isFinite(v) || !ok(v)) die(`Invalid --${key}: ${args[key]}`); args[key] = v; };
@@ -86,6 +88,10 @@ export function parseArgs(argv) {
   if (!/\.(m?js)$/.test(args.topic) || !existsSync(args.topic)) die(`Topic module not found: ${args.topic}`);
   if (!existsSync(args.timeline)) die(`Timeline not found: ${args.timeline}`);
   if (args.preflight !== undefined) { args.preflight = at(args.preflight); if (!existsSync(args.preflight)) die(`Preflight result not found: ${args.preflight}`); }
+  if (args['preview-review'] !== undefined) {
+    if (!args.preflight || args.scale !== 1 || args.window || args['keys-only'] || args['validate-only']) die('--preview-review requires --preflight and a full-range scale 1 render');
+    args['preview-review'] = at(args['preview-review']);
+  }
   if (args.captions !== undefined) { if (args['no-captions']) die('--captions and --no-captions are exclusive'); args.captions = at(args.captions); if (!existsSync(args.captions)) die(`Caption artifact not found: ${args.captions}`); }
   if (args.plan !== undefined) { args.plan = at(args.plan); if (!existsSync(args.plan)) die(`Resolved plan not found: ${args.plan}`); }
   if (args.options !== undefined) { try { args.options = JSON.parse(args.options); } catch { die('--options must be JSON'); } }
@@ -191,6 +197,7 @@ export async function presentationFor({args, backend}) {
 export async function configuration({args, backend, audioFile, presentation = null}) {
   const sources = {renderer: fileURLToPath(import.meta.url), topic: args.topic, timeline: args.timeline, audio: audioFile,
     'source-snapshot': join(here,'lib/source-snapshot.mjs'),
+    'preview-review': join(here,'lib/preview-review.mjs'),
     'prerender': join(here,'lib/prerender.mjs'),
     'resource-guard': join(here,'lib/resource-guard.mjs'),
     ...(args.plan ? {plan: args.plan, 'plan-loader': fileURLToPath(new URL('./lib/resolved-plan.mjs', import.meta.url))} : {}),
@@ -264,6 +271,7 @@ export async function render(argv) {
       }
       Object.assign(evidence, await session.install({timeline, topicSource, topicOptions: args.options, ...(plan ? {plan} : {}), ...(captions ? {captions} : {}), ...(presentation ? {presentation} : {})}));
       if (plan) { checkCueUse(plan, evidence.planCuesUsed); evidence.plan = plan.source; }
+      if (args['preview-review']) evidence.previewReview = await verifyPreviewReview({project:args.project,reviewFile:args['preview-review'],expected:evidence,bindingFor:preflightBinding,hashFile});
       if (session.describe) evidence.presentation = await session.describe();
       // Pre-render validation: nothing is captured until the installed topic passes. Scenes mount per shot, so the DOM is
       // inspected once inside each shot (a finding is reported once, with the shots it occurs in).
@@ -418,7 +426,7 @@ export async function render(argv) {
       .match(/silence_end: ([\d.]+)/)?.[1]);
     const [video, sound] = ['video', 'audio'].map(type => probe.streams.find(s => s.codec_type === type));
     evidence.media = {video, audio: sound, container: probe.format, decodeErrors: decode || null,
-      speechOnset: {sourceWav: onset(audioFile), mp4: onset(file)}, bytes: (await stat(file)).size};
+      speechOnset: {sourceWav: onset(audioFile), mp4: onset(file)}, bytes: (await stat(file)).size, sha256: await hashFile(file)};
     evidence.media.speechOnset.offsetSeconds = evidence.media.speechOnset.mp4 - evidence.media.speechOnset.sourceWav;
     evidence.renderWallSeconds = (performance.now() - elapsed) / 1000;
     const failures = [];
