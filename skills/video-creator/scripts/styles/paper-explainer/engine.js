@@ -203,8 +203,11 @@
     ctx.safe = pres ? pres.safe() : {left: 0, top: 0, right: 100, bottom: 100, captionTop: 100};
 
     const defs = document.querySelector('body > svg');
-    const style = document.createElement('style');
-    style.textContent = ENGINE_CSS + (topic.css ?? '');
+    const installCss = () => {
+      const style = document.createElement('style');
+      style.textContent = ENGINE_CSS + (topic.css ?? '');
+      document.head.append(style);
+    };
     // Opt in: expose the actual laid-out stage before artwork construction. Preserve legacy
     // initialization order for existing topics that may measure the pre-engine DOM.
     const finalStage = topic.stageLayout === 'final';
@@ -221,12 +224,12 @@
         fail(`[stage-layout-changed] built for ${ctx.stage.width}x${ctx.stage.height}, found ${actual.width}x${actual.height}; keep stage geometry stable across captions and shots`);
     };
     if (finalStage) {
-      document.head.append(style);
+      installCss();
       ctx.stage = measureStage();
       ctx.safe = pres ? pres.safe() : ctx.safe;
     }
     if (topic.symbols) defs.insertAdjacentHTML('beforeend', topic.symbols(ctx));
-    if (!finalStage) document.head.append(style);
+    if (!finalStage) installCss();
     assertStage();
     const built = topic.build(ctx) ?? fail('topic.build returned nothing');
     assertStage();

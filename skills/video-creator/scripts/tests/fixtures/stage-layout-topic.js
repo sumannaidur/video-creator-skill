@@ -6,7 +6,7 @@
   let firstStage;
   function assertLayout(ctx) {
     const el = document.querySelector('.story-stage');
-    if (!Object.isFrozen(ctx.stage) || !ctx.stage || ctx.stage.width !== el.offsetWidth || ctx.stage.height !== el.offsetHeight ||
+    if (!ctx.stage || !Object.isFrozen(ctx.stage) || ctx.stage.width !== el.offsetWidth || ctx.stage.height !== el.offsetHeight ||
         ctx.stage.ratio !== el.offsetWidth / el.offsetHeight || getComputedStyle(document.querySelector('.story-title')).display !== 'none')
       throw new Error('expected final Paper stage geometry before artwork');
     if (ctx.presentation === 'framed' && !(ctx.stage.width < ctx.aspect.width && ctx.stage.height < ctx.aspect.height))
@@ -26,7 +26,7 @@
       sym('pt-bg-b', vb, `<rect width="1000" height="${h}" fill="#cfe0dc"/><circle cx="500" cy="${h*.5}" r="8" fill="#222"/>`) +
       shape('pt-sun', '#DAB357', 'M100 20a80 80 0 1 0 1 0Z') +
       shape('pt-leaf', '#427361', 'M20 180C40 60 120 20 180 20 180 80 140 160 20 180Z') +
-      shape('pt-drop', '#59758D', 'M100 10C140 80 170 120 170 140a70 60 0 0 1-140 0C30 120 60 80 100 10Z'),
+      shape('pt-drop', '#59758D', 'M100 10C140 80 170 120 170 140a70 60 0 0 1-140 0C30 120 60 80 100 10Z');
     },
     build(ctx) {
       assertLayout(ctx);
