@@ -1,4 +1,5 @@
-// P042.3A: one authored rainwater-collection courtyard, true level-camera movement.
+// P043.1: rainwater collection action, preserving the P042.3A world camera.
+// The highlighted pipe core is a conceptual cutaway, not measured hydraulic flow.
 // Illustrative geometry, not a construction plan or a hydraulic simulation.
 (()=>{
  const A=paperKit.art,{f,sym}=paperShotArt,W=540,H=960,vb='0 0 540 960';
@@ -13,14 +14,14 @@
    const ground=(p,c)=>'<path d="'+g.polygon(p)+'" fill="'+c+'"/>';
    const circle=(x,z,r,h)=>Array.from({length:24},(_,i)=>{const a=i*Math.PI/12;return [x+r*Math.cos(a),z+r*Math.sin(a),h];});
    // A distant silhouette and ground plane. All contact-bearing objects below use world projection.
-   let s='<rect width="540" height="960" fill="#d8cbb0"/><rect y="295" width="540" height="665" fill="#bba88a"/>';
-   s+='<path d="M0 240Q60 203 120 239T240 230T360 251T540 226V295H0Z" fill="#b3b8a2"/>'+
-      '<path d="M0 268Q72 240 144 267T288 259T432 273T540 257V295H0Z" fill="#879b91"/>';
-   s+=ground([[-3.6,4.2],[3.0,4.2],[3,11],[-3.6,11]],'#cfba96');
+   let s='<rect width="540" height="295" fill="#91a6a8"/><path d="M0 0H540V95Q440 116 351 78T180 96T0 70Z" fill="#728b94"/><path d="M0 108Q90 78 181 119T360 106T540 125V170Q440 153 350 175T170 156T0 186Z" fill="#a5b7b7"/><rect y="295" width="540" height="665" fill="#9a9b87"/>';
+   s+='<path d="M0 240Q60 203 120 239T240 230T360 251T540 226V295H0Z" fill="#9baea9"/>'+
+      '<path d="M0 268Q72 240 144 267T288 259T432 273T540 257V295H0Z" fill="#768d86"/>';
+   s+=ground([[-3.6,4.2],[3.0,4.2],[3,11],[-3.6,11]],'#b4b1a0');
    for(let j=0;j<7;j++)for(let i=0;i<6;i++){
      const x=-3.55+i*1.08,z=4.25+j*.93;
      s+=ground([[x+.025,z+.025],[x+1.03,z+.025],[x+1.03,z+.88],[x+.025,z+.88]],
-       ['#c4af8d','#d1bc99','#cbb594'][(i*7+j*5)%3]);
+       ['#a7aa9c','#b5b4a5','#aeb1a1'][(i*7+j*5)%3]);
    }
    // Contact and cast shadows all on the same receiving plane. The tank stands in front of the wall.
    s+=g.shadow(-.95,7.1,{radius:1.2,height:1.8,direction:[-.7,.8],lengthPerHeight:.48,opacity:.26});
@@ -40,9 +41,15 @@
    s+=face([[-1.1,5.83,1.16],[.31,5.83,1.16],[.31,6,1.19],[-1.1,6,1.19]],'#c7ab7f');
    // Roof is one sloped plane, with ribs following its slope. The front gutter shares its lower edge.
    const roofH=z=>3.16+.12*(z-5.82);
-   s+=face([[-3.03,5.82,roofH(5.82)],[1.03,5.82,roofH(5.82)],[1.03,9.2,roofH(9.2)],[-3.03,9.2,roofH(9.2)]],'#985e47');
+   s+=face([[-3.03,5.82,roofH(5.82)],[1.03,5.82,roofH(5.82)],[1.03,9.2,roofH(9.2)],[-3.03,9.2,roofH(9.2)]],'#755b54');
    for(let i=0;i<13;i++){const x=-3.02+i*.31;s+=face([[x,5.82,roofH(5.82)],[x+.055,5.82,roofH(5.82)],[x+.055,9.2,roofH(9.2)],[x,9.2,roofH(9.2)]],'#c58b63');}
    s+=face([[-3.03,5.82,3.06],[1.03,5.82,3.06],[1.03,5.82,3.16],[-3.03,5.82,3.16]],'#665b4a');
+   // Roof runoff follows the slope toward the shared gutter.
+   for(let i=0;i<11;i++){
+     const x=-2.88+i*.36,phase=(t*.95+i*.273)%1;
+     const z=9.12-phase*3.28,z1=Math.max(5.84,z-.40);
+     s+=line([[x,z,roofH(z)+.012],[x+.022,z1,roofH(z1)+.012]],'#8dc5cb',1.3);
+   }
    // Cylindrical collection tank: world-space facets, ring bands and lid, ordered by depth.
    const tx=1.65,tz=5.95,r=.54,th=1.53;
    const rim=circle(tx,tz,r,0),faces=[];
@@ -66,6 +73,16 @@
    const sw=g.project(tx,tz,th).scale*.075;
    s+=line(pipe,'#455c59',sw+3)+line(pipe,'#8fa7a0',sw);
    s+=line([[.91,5.79,2.61],[.91,5.79,2.56]],'#526e67',sw+3);
+   // Conceptual pipe cutaway: a continuous stream and moving highlights along world distance.
+   const lengths=[0];for(let i=1;i<pipe.length;i++)lengths.push(lengths[i-1]+Math.hypot(...pipe[i].map((v,k)=>v-pipe[i-1][k])));
+   const total=lengths[lengths.length-1];
+   const sample=d=>{let i=1;while(i<lengths.length-1&&d>lengths[i])i++;const q=(d-lengths[i-1])/(lengths[i]-lengths[i-1]);return pipe[i-1].map((v,k)=>v+(pipe[i][k]-v)*q);};
+   const travel=Math.max(0,t-.15)*2.45,wet=Math.min(total,travel);
+   const between=(a,b)=>[sample(a),...pipe.slice(1).filter((_,i)=>lengths[i+1]>a&&lengths[i+1]<b),sample(b)];
+   if(wet>0){
+     s+=line(between(0,wet),'#3f8f9e',sw*.60);
+     for(let d=travel%.52;d<=wet;d+=.52)if(d>0)s+=line(between(Math.max(0,d-.17),d),'#c2e8e4',Math.max(1.1,sw*.22));
+   }
    // Tank outlet is below the lid, on its camera-facing side; the outlet remains attached in world coordinates.
    s+=line([[tx+.44,tz-.30,.35],[tx+.62,tz-.43,.35],[tx+.62,tz-.43,.23]],'#7c6b46',g.project(tx,tz,.35).scale*.075);
    // A low planter on the right behind the collection tank is an intentional setting detail.
@@ -75,6 +92,11 @@
      '<path d="M0 -.36Q-.3 -.72 -.16 -.92Q.08 -.77 0 -.36M0 -.36Q.25 -.78 .4 -.69Q.35 -.48 0 -.36M0 -.36Q-.14 -.82 .06 -1Q.24 -.72 0 -.36" fill="#617b50"/>';
    // This small plant is not a hero; placement remains grounded and outside the tank silhouette at authored views.
    s+=g.upright(planterX,planterZ,pot);
+   // Restrained foreground rainfall: atmospheric, not world-contact geometry.
+   for(let i=0;i<42;i++){
+     const x=((i*137.57+19*t)%568)-14,y=((i*97.31+410*t)%990)-15;
+     s+='<path d="M'+f(x)+' '+f(y)+'l-3 14" stroke="#dcebe7" stroke-opacity=".24" stroke-width="1.15" stroke-linecap="round"/>';
+   }
    return s;
  };
  globalThis.paperTopic={stageLayout:'final',presentation:{mode:'full-bleed'},shots:[{id:'courtyard',scene:'courtyard',start:0}],
