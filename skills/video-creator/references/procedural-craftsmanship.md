@@ -45,6 +45,12 @@ For interaction, identify contact anchors and joint pivots, then derive dependen
 
 For characters, use the [character performance gate](character-performance-review.md) to connect real visual anatomy, footwear and hands to evaluated joints. Separate pose, projection, contour geometry and occlusion; do not equate a connected path or a reachable IK target with a believable human action.
 
+### Apply the same craft to explanatory diagrams and motion
+
+Give a visual comparison a meaningful common scale, reference direction or baseline where its geometry implies magnitude. If a stylized depiction exaggerates the relationship, make the schematic nature clear in the artwork; avoid measurement-like brackets or counts that imply unsupported ratios. Reuse a consistent projection or scale for comparisons, not an attractive but misleading shape. For an explanatory reveal, check that the first visible state, intermediate change and result carry the intended inference; texture, labels and motion alone cannot substitute for the relationship.
+
+Stage the subject and camera as one composition over time. Identify the focal read at entry, mid-action and exit, and use foreground/background detail to support it. A sparse region can serve anticipation or comparison, but a lone strip or tiny figure held without meaningful development deserves reconsideration. Inspect the actual transition into the next authored scene if the transition matters; a tile or dissolve that resembles unrelated decoration should be replaced with a simpler intentional cut or a motivated material transition if that better serves the story.
+
 ## 6. Develop the hero before multiplying shots
 
 After the sequence sketch, prioritize the hardest or most visible hero object and its environment. Construct a representative frame with real detail, inspect at phone size and at close scale, and compare what is actually visible against the intended art direction. Check projected forms, depth, materials, functional parts, composition and space reserved for text. If the hero looks like a placeholder, spend the available correction on the structural cause before duplicating the style across the sequence. Do not spend the entire budget on polishing an isolated prop if other shots remain unreviewed. Use the existing keyframe/preview gates; this is a prioritization method, not a new mandatory render cycle.
