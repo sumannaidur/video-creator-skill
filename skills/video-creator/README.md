@@ -1,4 +1,4 @@
-# Video Creator: Agent Skill, v3.0.0-rc.1
+# Video Creator: Agent Skill, v3.0.0-rc.2
 
 Video Creator is an Agent Skill that turns a topic into a **sourced, narrated, animated explainer video**. Everything runs with free, local, CPU-first tools; no paid service or API is required.
 
@@ -6,7 +6,7 @@ The agent makes the editorial and creative decisions: research, script, art dire
 
 > **Permanent quality objective:** meet or exceed professional animation references through original, topic-specific artistic direction. The V3 candidate does **not** claim that level yet; see [Known limitations](#known-limitations).
 
-**V3 evaluation candidate:** not a stable release. The historical capability evidence below does not prove V3 acceptance. Original procedural artwork is the V3 default; legacy Blender and external-asset references do not authorize new use. Existing saved preferences are preserved; unset review mode defaults to autonomous with all review gates intact. Antigravity discovery and production must be tested on the actual host. Single-style narration remains the supported production path; mixed-style and narration-free delivery are not established.
+**V3 evaluation candidate:** not a stable release. The historical capability evidence below does not prove V3 acceptance. Original procedural artwork is the V3 default; legacy Blender and external-asset references do not authorize new use. Existing saved preferences are preserved; unset review mode defaults to autonomous with all review gates intact. RC.1 direct Antigravity execution was technically demonstrated; RC.2 native activation and production quality remain unverified. RC.2 adds opt-in Paper construction helpers and requires a complete reviewed preview for marked new productions. See visual-production.md. Single-style narration remains the supported production path; mixed-style and narration-free delivery are not established.
 
 ## Contents
 

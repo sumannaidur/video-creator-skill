@@ -4,7 +4,7 @@ description: Create a sourced, narrated, topic-specific animated explainer video
 license: Apache-2.0 (see LICENSE). Third-party tools, models, voices and fonts keep their own terms (see THIRD_PARTY_NOTICES.md).
 compatibility: Requires shell access, Node 22+, Python 3, FFmpeg/FFprobe and local Chromium. Narration uses locally configured Kokoro ONNX (hi-IN) or Mithi on WSL 2 (hi-IN, kn-IN, ta-IN, te-IN, en-IN). Windows 11 evidence includes Claude Code release validation (P019) and development keyframe workflows run natively in Claude Code (P024.2–P024.4) and Codex (P024.5–P024.10).
 metadata:
-  version: 3.0.0-rc.1
+  version: 3.0.0-rc.2
   status: V3 evaluation candidate; nine styles and five locale routes; single-style narrated workflow; full V3 acceptance and Antigravity execution unverified
   contract: skill-contract v0.1
 ---
@@ -35,7 +35,7 @@ Use [resource planning](references/resources.md) before heavy work. Keep artisti
 
 ## Stages
 
-Load each reference only when you reach its stage. For V3 development productions, consult [contextual learning](references/learning.md) before stage decisions: retrieve applicable supported lessons, pin selected evidence, record applied or declined decisions, and capture reusable findings after meaningful validation or feedback. Treat knowledge as advisory, never as a replacement for current evidence or quality gates.
+Load each reference only when you reach its stage. For V3 productions, consult [contextual learning](references/learning.md) before stage decisions: retrieve applicable supported lessons, pin selected evidence, record applied or declined decisions, and capture reusable findings after meaningful validation or feedback. Treat knowledge as advisory, never as a replacement for current evidence or quality gates.
 
 | # | Stage | You (agent) | Tools | Reference |
 |---|---|---|---|---|
@@ -43,7 +43,7 @@ Load each reference only when you reach its stage. For V3 development production
 | 2 | Script | Develop spoken and visual narratives together; write native, conversational narration with a hook, progression and payoff | duration measurement (after stage 3) | [narrative](references/narrative.md) |
 | 3 | Narration | Choose the provider and voice; revise the script when the measured length is off target | `scripts/narration/stage.py` synthesizes and joins clips, resolves model-predicted timing, measures audio duration and updates the ledger. Human acoustic alignment review is separate. | [narration](references/narration.md), locale file |
 | 4 | Creative plan | Design the visual world, art direction and visual argument before detailed artwork; choose purposeful shots, viewpoints and actions. Use the cinematic shot contract; record cues and claim guardrails. Apply the creative-plan review gate before detailed artwork; a valid resolved plan is not a creative pass. | `scripts/plan.py` (validate, resolve); `render.mjs --plan` | [creative direction](references/creative-direction.md) |
-| 5 | Visual production | Build topic-specific artwork and motion. Apply the keyframe review gate before advancing to preview or final render. | shot engine, visual preflight, checkpointed renderer, frame validation | [visual production](references/visual-production.md), style file |
+| 5 | Visual production | Build topic-specific artwork and motion. Apply the keyframe review gate, then the whole-sequence preview and structured review gate before full-scale rendering. | shot engine, visual preflight, checkpointed renderer, frame validation | [visual production](references/visual-production.md), style file |
 | 6 | Sound | Direct scene-specific sound priorities; measure assets, author gains and cues, inspect preflight diagnostics, mix and review | procedural assets, audio profiler, mix preflight, mixer, sync check | [sound design](references/sound-design.md) |
 | 7 | Review and delivery | Run all gates, assemble the review packet, report honestly | `scripts/qa.py` (unified QA report, delivery report, human review checklist), `scripts/captions.py` (SRT/VTT) | [quality review](references/quality-review.md) |
 

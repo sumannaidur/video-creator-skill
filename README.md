@@ -2,7 +2,7 @@
 
 **Turn a topic into a sourced, narrated, animated explainer video, using free local tools on your own computer.**
 
-> **Status: v3.0.0-rc.1 evaluation candidate on dev (not published). The existing published release is unchanged.** The pipeline works end to end, but the output is **not** artistically validated and **not** production-ready. Every video it makes still needs human review: artistic, factual, native-language, licensing and publication. See [Known limitations](#known-limitations).
+> **Status: v3.0.0-rc.2 evaluation candidate on dev (not published). The existing published release is unchanged.** The pipeline works end to end, but the output is **not** artistically validated and **not** production-ready. Every video it makes still needs human review: artistic, factual, native-language, licensing and publication. See [Known limitations](#known-limitations).
 
 Video Creator is an [Agent Skill](https://agentskills.io): a folder of instructions (`SKILL.md`), reference guides and scripts that an AI coding agent such as Claude Code or Codex loads when you ask for an explainer video.
 - **The agent decides** what to say and show: research, script, art direction, shots, motion, captions and sound.
@@ -61,7 +61,7 @@ Each video is a **project folder** outside the Skill, with a ledger (`project.js
 | 2 | Script | Native-language narration script |
 | 3 | Narration | Local TTS, word timing, duration check |
 | 4 | Creative plan | Visual hook, transformation, payoff; shots and cue words tied to the narration |
-| 5 | Visual production | Original artwork as a topic module. Keyframes are reviewed first, then preflight, an optional preview window, and the final render |
+| 5 | Visual production | Original artwork as a topic module. Keyframes, preflight, complete lower-scale preview and structured review precede full-scale rendering for new production-policy projects |
 | 6 | Sound | Optional procedural music and effects, mixed under the narration |
 | 7 | Review and delivery | Unified QA; human review and publication remain separate approvals |
 

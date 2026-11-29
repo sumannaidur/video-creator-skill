@@ -70,9 +70,12 @@ jobs:
           if [ "${{ matrix.where }}" = "source" ]; then
             echo "PKG=$GITHUB_WORKSPACE/skills/video-creator" >> "$GITHUB_ENV"
           else
-            python tools/build_release.py --source skills/video-creator --date 2026-11-27 --version ci --out "$RUNNER_TEMP/dist"
+            python tools/build_release.py --source skills/video-creator --date 2026-11-29 --out "$RUNNER_TEMP/dist"
+            archives=("$RUNNER_TEMP"/dist/video-creator-v*.zip)
+            test "${#archives[@]}" -eq 1
+            test -f "${archives[0]}"
             mkdir -p "$RUNNER_TEMP/extracted"
-            python -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$RUNNER_TEMP/dist/video-creator-vci.zip" "$RUNNER_TEMP/extracted"
+            python -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "${archives[0]}" "$RUNNER_TEMP/extracted"
             echo "PKG=$RUNNER_TEMP/extracted/video-creator" >> "$GITHUB_ENV"
           fi
       - name: Run tests (core, node, browser, ffmpeg; runtime suites need local narration models and are skipped)
@@ -85,6 +88,14 @@ jobs:
           VC_COURTYARD_ARTIFACTS: ${{ runner.temp }}/paper-courtyard-comparison
           VC_FACE_ARTIFACTS: ${{ runner.temp }}/paper-face-comparison
         run: python "$PKG/scripts/tests/run_all.py" --only core,node,browser,ffmpeg --json "$RUNNER_TEMP/test-results-${{ matrix.where }}.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: success() && matrix.where == 'extracted-package'
+        with:
+          name: tested-skill-package
+          path: |
+            ${{ runner.temp }}/dist/video-creator-v*.zip
+            ${{ runner.temp }}/dist/video-creator-v*.zip.sha256
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

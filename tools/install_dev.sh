@@ -2,11 +2,11 @@
 # Install the current repo source as a separate development Skill "video-creator-dev" (P024.1B; parameterised in P025.2).
 # The released v0.1.0-beta installation (~/.claude/skills/video-creator) and the repo SKILL.md are left unchanged.
 #   VC_DEV_DST      destination (default ~/.claude/skills/video-creator-dev; Codex: ~/.agents/skills/video-creator-dev)
-#   VC_DEV_VERSION  version written into the installed SKILL.md (default 3.0.0-rc.1-dev)
+#   VC_DEV_VERSION  version written into the installed SKILL.md (default 3.0.0-rc.2-dev)
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)/skills/video-creator"
 DST="${VC_DEV_DST:-$HOME/.claude/skills/video-creator-dev}"
-DEVV="${VC_DEV_VERSION:-3.0.0-rc.1-dev}"
+DEVV="${VC_DEV_VERSION:-3.0.0-rc.2-dev}"
 rm -rf "$DST"; mkdir -p "$DST"
 ( cd "$SRC" && tar --exclude='__pycache__' --exclude='test-*results.json' -cf - . ) | ( cd "$DST" && tar -xf - )
 python - "$DST/SKILL.md" "$DEVV" <<'PY'
