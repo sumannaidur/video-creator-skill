@@ -43,6 +43,8 @@ Make environment components reusable as source functions, with local placement a
 
 For a mechanism, keep the recognizable shell or another identifying landmark when entering an internal view. Reveal functional parts in spatial order using cutaway, selective transparency or an exploded view with correspondence to their installed positions. Label only what needs naming. An independent schematic can be appropriate when it explains more clearly; make the abstraction explicit. Verify the actual path of force, light, liquid or movement and compare against the claim guardrails. Do not imply a moving part is animated if it is static.
 
+For a Paper transport diagram, where the subject genuinely travels along an authored path, `flowPath` can share the conduit centerline and distance-based marker positions, including absolute-time arrival and exit. It is not a force field, fluid solver or a justification for unsupported flow rates. Use a different representation for standing fields, oscillations or waves; moving dots do not explain every mechanism.
+
 For interaction, identify contact anchors and joint pivots, then derive dependent positions or coordinated motion from a common state. Use independent parts and existing tracks where possible; do not assume the renderer has a hierarchical rig. Preview the contact phase, not just endpoints. Avoid arbitrary animation that adds no meaning.
 
 For characters, use the [character performance gate](character-performance-review.md) to connect real visual anatomy, footwear and hands to evaluated joints. Separate pose, projection, contour geometry and occlusion; do not equate a connected path or a reachable IK target with a believable human action.

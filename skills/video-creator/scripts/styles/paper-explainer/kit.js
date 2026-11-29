@@ -423,6 +423,38 @@
       Array.from({length: ripples}, (_, i) => { const rx = x + rnd(seed + i) * w, ry = y + 20 + rnd(seed + 40 + i) * (h - 30), l = 30 + rnd(seed + 80 + i) * 70;
         return `<path d="M${f(rx)} ${f(ry)}q${f(l / 4)} -5 ${f(l / 2)} 0t${f(l / 2)} 0" fill="none" stroke="#ffffff" stroke-opacity="${f(.18 + rnd(seed + 120 + i) * .25)}" stroke-width="3" stroke-linecap="round"/>`; }).join('');
   };
+  // P042.2A: distance-based authored transport routes. Not a fluid or force simulation.
+  function flowPath(points) {
+    if(!Array.isArray(points)||points.length<2||points.length>128)fail('flowPath needs 2..128 points');
+    const vertices=points.map(p=>{
+      if(!Array.isArray(p)||p.length!==2)fail('invalid flow point');
+      return p.map(v=>{num(v,'flow coordinate');if(Math.abs(v)>1e6)fail('flow coordinate out of range');return v;});
+    });
+    const segments=[];let length=0;
+    for(let i=1;i<vertices.length;i++){
+      const [x,y]=vertices[i-1],dx=vertices[i][0]-x,dy=vertices[i][1]-y,l=Math.hypot(dx,dy);
+      if(l<.01)fail('flow segments must have length >= .01');
+      segments.push({x,y,dx,dy,l,start:length,end:length+l});length+=l;
+    }
+    const at=distance=>{
+      num(distance,'flow distance');if(distance<0||distance>length)fail('flow distance outside route');
+      const s=segments.find(s=>distance<s.end)??segments.at(-1),q=(distance-s.start)/s.l;
+      return {x:s.x+s.dx*q,y:s.y+s.dy*q,angle:Math.atan2(s.dy,s.dx)*180/Math.PI,distance};
+    };
+    // Finite, open-ended train. Each marker enters and leaves exactly once.
+    // Positions are sampled from absolute time, never accumulated frame-by-frame.
+    const train=(t,{start=0,speed,spacing,count}={})=>{
+      num(t,'flow time');num(start,'flow start');num(speed,'flow speed');num(spacing,'flow spacing');
+      if(speed<=0||speed>1e6||spacing<.01||spacing>1e6||!Number.isInteger(count)||count<1||count>128)fail('invalid flow train bounds');
+      const travel=num((t-start)*speed,'flow travel'),out=[];
+      for(let i=0;i<count;i++){
+        const d=travel-i*spacing;
+        if(d>=0&&d<=length)out.push({index:i,...at(d)});
+      }
+      return out;
+    };
+    return {length,d:'M'+vertices.map(p=>p.map(f).join(' ')).join('L'),at,train};
+  }
   // P042.1: authored cross-section profiles, exact shared boundaries and anchored material detail.
   function profileBands({id, surface, bands, detail=1}={}) {
     if(typeof id!=='string'||!/^[a-z][a-z0-9-]{0,63}$/.test(id)) fail('profileBands needs a unique id');
@@ -1202,5 +1234,5 @@
   }
 
   globalThis.paperKit = {art: {fibres, sheet, layered, castShadow, ring, connector, tileTexture, parts,
-    light, mix, cut, gouache, wave, ridge, strata, sky, haze, textures, groundPlane, worldCamera, cameraPath, rig2D, twoBoneIK, characterRig, walkCycle, characterPerformance, speechPerformance, characterIdentity, limbContour, masonry, facade, foliage, water, profileBands, figure, deckle, penumbra, piece, folded, vellum, recede}, css, LABEL_STYLES, motion};
+    light, mix, cut, gouache, wave, ridge, strata, sky, haze, textures, groundPlane, worldCamera, cameraPath, rig2D, twoBoneIK, characterRig, walkCycle, characterPerformance, speechPerformance, characterIdentity, limbContour, masonry, facade, foliage, water, profileBands, flowPath, figure, deckle, penumbra, piece, folded, vellum, recede}, css, LABEL_STYLES, motion};
 })();

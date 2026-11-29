@@ -492,3 +492,25 @@ for(const bad of [{id:'bad"id'},{surface:[[0,0],[0,2]]},{bands:[{color:'#123456'
   assert.throws(()=>profileBands({...sectionOptions,...bad}),/Paper kit:/);
 }
 console.log('Paper profile bands: passed');
+
+const flowPath=sandbox.paperKit.art.flowPath;
+const route=flowPath([[0,0],[30,0],[30,40]]);
+assert.equal(route.length,70);
+assert.equal(route.d,'M0 0L30 0L30 40');
+assert.equal(JSON.stringify(route.at(30)),JSON.stringify({x:30,y:0,angle:90,distance:30}));
+assert.equal(JSON.stringify(route.at(50)),JSON.stringify({x:30,y:20,angle:90,distance:50}));
+assert.equal(route.at(70).y,40);
+const trainOptions={start:1,speed:10,spacing:10,count:3};
+assert.equal(route.train(0,trainOptions).length,0);
+assert.equal(JSON.stringify(route.train(5,trainOptions).map(p=>p.distance)),'[40,30,20]');
+const flowEarlier=JSON.stringify(route.train(5,trainOptions));route.train(11,trainOptions);
+assert.equal(JSON.stringify(route.train(5,trainOptions)),flowEarlier);
+assert.equal(route.train(11,trainOptions).length,0);
+assert.throws(()=>route.at(-1),/outside route/);
+assert.throws(()=>route.at(71),/outside route/);
+assert.throws(()=>route.train(1,{...trainOptions,speed:0}),/bounds/);
+assert.throws(()=>route.train(1,{...trainOptions,count:129}),/bounds/);
+assert.throws(()=>flowPath([[0,0],[0,0]]),/length/);
+assert.throws(()=>flowPath([[0,0],[Infinity,1]]),/number/);
+const routeInput=[[0,0],[3,4]];const copiedRoute=flowPath(routeInput);routeInput[1][1]=100;assert.equal(copiedRoute.at(5).y,4);
+console.log('Paper distance-based transport: passed');
