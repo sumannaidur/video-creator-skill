@@ -87,6 +87,12 @@ Use concise topic-specific decisions, not generic adjectives. Each field is a no
 
 Group adjacent shots into narrative sequences in the creative-decisions note. Sketch the entire sequence in shot order before detailed artwork, including entry/exit states, reusable assets, sound perspective and the visible payoff. Reuse sets and character identities across views; use alternate artwork or real geometry for genuine viewpoint changes. Plan silence when useful. Choose the cheapest technique that meets the intended visual quality, and do not promise unavailable capabilities.
 
+## Reference-informed direction (P042.8)
+
+Use professional reference principles, not copied compositions or assets. For each central explanatory relationship, identify what the viewer should notice first, what visible state changes, what stays constant, and why that change communicates the claim. Check that the focal object occupies useful screen space at delivery size, and that detail supports recognition or action rather than filling space indiscriminately. A diagram may be intentionally simple; a sparse environment presented as a believable setting needs more specific construction. Do not confuse richness with clutter.
+
+Before multiplying shots, test the hardest explanatory action in a rough time-based sequence with the real stage and camera. Examine the entry, change and readable result; ask what a viewer could infer without narration or captions, including whether the depicted relationship is misleading. Not every numerical detail must be inferable visually; retain necessary labels and accessible captions. For character action, establish intention, weight and contact before facial polish. A motionless object can be deliberate, but a fade that merely introduces an object is not a demonstration of its mechanism. Keep the main action distinct from secondary motion and avoid simultaneous competing reveals. Select a correction that changes the actual visual argument, not just the texture or palette. Use the existing review notes and bounded budget; do not create another compulsory planning artifact.
+
 ## Plan the visual argument
 
 Use the existing plan and a brief `creative-decisions` note. Sketch the opening, the change that explains the mechanism, and the payoff. These are story beats and may share a shot.
