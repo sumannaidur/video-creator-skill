@@ -227,5 +227,68 @@ class KnowledgeTests(unittest.TestCase):
         self.registry.review(new["id"],new["version"],out["sha256"],"rejected","fixture","evidence","limits")
         self.assertEqual(self.registry.search(["audio.spatial"])["matches"][0]["record"],r)
 
+    def evidence_project(self):
+        root=Path(self.tmp.name)/"evidence-project"
+        (root/"qa").mkdir(parents=True)
+        (root/"project.json").write_text(json.dumps({"schema":"video-creator.project","version":1,"id":"fixture"}),encoding="utf-8")
+        (root/"qa/mix.json").write_bytes(b"fixture evidence")
+        r=fixture()
+        r["evidence"][0]["sha256"]=k.digest(b"fixture evidence")
+        return root,r
+
+    def test_verify_evidence_read_only(self):
+        root,r=self.evidence_project()
+        added=self.registry.add(r)
+        before=self.snapshot()
+        project_before={p.relative_to(root):p.read_bytes() for p in root.rglob("*") if p.is_file()}
+        result=k.verify_evidence(r,root)
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["lesson"],k.pin(r))
+        self.assertEqual(result["checks"][0]["status"],"matched")
+        self.assertEqual(self.snapshot(),before)
+        self.assertEqual({p.relative_to(root):p.read_bytes() for p in root.rglob("*") if p.is_file()},project_before)
+        self.assertEqual(self.registry.show(r["id"],r["version"],added["sha256"])["status"],"candidate")
+
+    def test_verify_evidence_missing_mismatch_and_other_project(self):
+        root,r=self.evidence_project()
+        (root/"qa/mix.json").write_bytes(b"changed")
+        self.assertEqual(k.verify_evidence(r,root)["checks"][0]["status"],"mismatch")
+        (root/"qa/mix.json").unlink()
+        self.assertEqual(k.verify_evidence(r,root)["checks"][0]["status"],"missing")
+        r["evidence"][0]["project_id"]="another"
+        self.assertEqual(k.verify_evidence(r,root)["checks"][0]["status"],"different-project")
+        self.assertFalse(k.verify_evidence(r|{"evidence":[]},root)["passed"])
+
+    def test_verify_evidence_refuses_locked_project_and_linked_file(self):
+        root,r=self.evidence_project()
+        (root/"project.lock").write_text("fixture lock")
+        with self.assertRaisesRegex(k.LessonError,"writer"):
+            k.verify_evidence(r,root)
+        (root/"project.lock").unlink()
+        outside=Path(self.tmp.name)/"outside.json"
+        outside.write_bytes(b"fixture evidence")
+        p=root/"qa/mix.json"
+        p.unlink()
+        try:
+            p.symlink_to(outside)
+        except OSError:
+            # Hardlinks are also refused by the shared digest helper.
+            import os
+            os.link(outside,p)
+        self.assertEqual(k.verify_evidence(r,root)["checks"][0]["status"],"unverified")
+
+    def test_verify_evidence_cli(self):
+        root,r=self.evidence_project()
+        added=self.registry.add(r)
+        cmd=[sys.executable,"-I",str(Path(k.__file__)),"--root",str(self.registry.root),
+             "verify-evidence",r["id"],r["version"],"--sha256",added["sha256"],"--project",str(root)]
+        good=subprocess.run(cmd,capture_output=True,text=True,timeout=15)
+        self.assertEqual(good.returncode,0,good.stderr)
+        self.assertTrue(json.loads(good.stdout)["passed"])
+        (root/"qa/mix.json").write_bytes(b"changed")
+        bad=subprocess.run(cmd,capture_output=True,text=True,timeout=15)
+        self.assertEqual(bad.returncode,1,bad.stderr)
+        self.assertFalse(json.loads(bad.stdout)["passed"])
+
 if __name__=="__main__":
     unittest.main(verbosity=2)

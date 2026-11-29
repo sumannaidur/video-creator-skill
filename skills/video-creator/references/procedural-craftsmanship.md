@@ -62,3 +62,17 @@ Stage the subject and camera as one composition over time. Identify the focal re
 After the sequence sketch, prioritize the hardest or most visible hero object and its environment. Construct a representative frame with real detail, inspect at phone size and at close scale, and compare what is actually visible against the intended art direction. Check projected forms, depth, materials, functional parts, composition and space reserved for text. If the hero looks like a placeholder, spend the available correction on the structural cause before duplicating the style across the sequence. Do not spend the entire budget on polishing an isolated prop if other shots remain unreviewed. Use the existing keyframe/preview gates; this is a prioritization method, not a new mandatory render cycle.
 
 Record specific evidence: what visible features establish identity and setting, where the light is visible, what changes and what is missing. A successful geometry check, path count, number of props, or lengthy creative note is not artistic acceptance. If the budget is exhausted, preserve source and report the weakness instead of calling it finished. Keep the project-specific functions editable for later reuse; shared library promotion and automatic cleanup remain future phases.
+
+## Observed construction lessons (P042)
+
+Use the following narrowly scoped findings when the subject requires the corresponding technique; the original CI and decision records distinguish validated geometry from unreviewed artistic quality. These are development findings, not an automatically installed lesson registry or a prescribed scene template.
+
+| Context | Observed evidence | Apply with care |
+| --- | --- | --- |
+| Cross-section and moving water | P042.1B: material details change rendered pixels; common terrain geometry and sampled water exposure remain coherent. | Author the terrain profile and use its anchors. The sample environment was sparse; add subject-relevant construction and context, not arbitrary texture. |
+| Transport along a route | P042.2A: rendered markers follow a bend and exit without accumulation. | Use shared route coordinates only for actual transport, not standing fields or unsupported physical rates. |
+| Radial state change | P042.2B: four rendered boundary markers stay attached at sampled states. | Use authored shape keys and consistent anchors; no physical or volume-conservation guarantee. |
+| World/camera construction | P042.3A: 48-frame courtyard diagnostic with coherent roof/gutter/tank and changing perspective; sampled views still sparse. | Build a shared world and choose meaningful viewpoint, foreground and material detail. Reusing the same scene does not by itself establish cinematic storytelling. |
+| Character expression | P042.4A: regression passed for opt-in expressive head; artistic face review not yet recorded. | Coordinate facial and head pose; custom anatomy and gestures remain separate. Do not infer natural performance from pixel changes. |
+
+Do not treat the synthetic examples as finished production artwork, automatically promote them to shared source, or force any helper into an unrelated topic. A new production must demonstrate the actual visible causal argument and review the complete sequence. Capture reusable lessons only after actual inspection under the evidence rules in [contextual learning](learning.md).

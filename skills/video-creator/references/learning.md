@@ -64,6 +64,18 @@ All new records are candidates. Support requires a correction, evidence and no u
 Report the number of relevant lessons considered, applied, declined and newly recorded, and unresolved evidence or review gaps. Learning must not delay delivery for speculative optimization. No automatic promotion or publication; no new background service.
 
 
+## Verify a lesson's original evidence (P042.7A)
+
+When considering support for a craftsmanship lesson, verify the actual evidence bytes against the exact stored lesson revision and explicitly selected original project:
+
+```
+python -I scripts/knowledge.py verify-evidence <id> <version> --sha256 <lesson-sha256> --project <original-project>
+```
+
+Stop all project writers first. The read-only check reports matching, missing, mismatched, unverified or different-project artifacts and exits nonzero unless all references match this project. It does not search for other projects, follow artifact links, alter registry status or prove an artistic observation. Save stdout as a new local report if useful; do not overwrite earlier evidence. For multiple-project lessons inspect and verify each original project separately; a partial result is not a full pass. Missing original evidence must remain a limitation. A supported review still requires actual appropriate inspection.
+
+For visual craftsmanship separate construction/geometry measurements, sampled-frame observations, continuous playback and owner artistic review. A technique that passes deterministic geometry can still produce sparse art, poor visual meaning or unnatural performance. Store a narrow correction with actual observed outcome, not a general recommendation inferred from the existence of an API. Use normalized context such as `style.paper-explainer`, `technique.cross-section`, `mechanism.transport`, `mechanism.radial-deformation`, `technique.world-camera` or `failure.static-reveal` only when they match the current scene. The [craftsmanship evidence notes](procedural-craftsmanship.md#observed-construction-lessons-p042) describe development findings, not installed supported registry lessons. Do not automatically import or promote them.
+
 ## Interrupted writes and recovery (P036.6)
 
 A failed publication before atomic replacement leaves existing records intact; a process crash may leave .write-lock and .lesson-*.tmp or .review-*.tmp files. Readers ignore temporary files. Do not treat a refused write as proof that no record was published: inspect the exact identity and pin before retrying. Never bypass the lock, automatically delete it, or recreate the registry. Confirm all writers using that shared root have stopped (PID alone is insufficient across hosts or reused PIDs). Preserve a backup of the affected registry and inspect the intended destination. Only after confirming inactivity may the operator remove the identified abandoned lock and temporary files, then retry against current predecessor/review pins. Never remove a committed lesson or attestation to repair a chain. If a record or sequence is corrupt, stop and restore verified bytes from a trusted backup or report the unresolved blocker. No automatic repair or crash-durability guarantee is provided; deletion of the final unpinned record cannot be detected reliably without an independent saved pin or backup.

@@ -330,6 +330,59 @@ class Registry:
         return self.describe(record,sha)
 
 
+def verify_evidence(record, project):
+    """Verify local byte pins for one explicitly supplied quiescent project.
+    No registry mutation, automatic support, semantic or artistic judgment."""
+    validate(record)
+    # Reuse the same conservative file/path checks used by retention tools.
+    # Python isolated mode does not add the script directory to sys.path.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        from artifact_inventory import digest as file_digest, document, linked, portable
+    finally:
+        sys.path.pop(0)
+    root = Path(os.path.abspath(project))
+    for p in (root, *root.parents):
+        require(not linked(p.lstat()), "linked project root or ancestor")
+    require(root.resolve() == root and not overlaps(root, PACKAGE)
+            and not (root / ".git").exists(), "unsafe project root")
+    require(not (root / "project.lock").exists(), "project writer active or interrupted")
+    ledger, ledger_sha = document(root / "project.json")
+    require(isinstance(ledger, dict) and ledger.get("schema") == "video-creator.project"
+            and type(ledger.get("version")) is int and ledger["version"] == 1
+            and isinstance(ledger.get("id"), str) and bool(ledger["id"]),
+            "unsupported project identity")
+    rows = []
+    for e in record["evidence"]:
+        row = dict(project_id=e["project_id"], artifact=e["artifact"], expected_sha256=e["sha256"])
+        if e["project_id"] != ledger["id"]:
+            rows.append(dict(row, status="different-project"))
+            continue
+        try:
+            parts = portable(e["artifact"]).split("/")
+            current = root
+            for part in parts[:-1]:
+                current = current / part
+                require(not linked(current.lstat()) and current.is_dir(), "unsafe evidence directory")
+            actual, size = file_digest(current / parts[-1])
+            rows.append(dict(row, status="matched" if actual == e["sha256"] else "mismatch",
+                             actual_sha256=actual, bytes=size))
+        except FileNotFoundError:
+            rows.append(dict(row, status="missing"))
+        except (OSError, ValueError) as exc:
+            rows.append(dict(row, status="unverified", reason=str(exc)))
+    require(not (root / "project.lock").exists()
+            and file_digest(root / "project.json")[0] == ledger_sha,
+            "project changed during verification")
+    passed = bool(rows) and all(row["status"] == "matched" for row in rows)
+    return dict(schema="video-creator.lesson-evidence-check", version=1,
+                lesson=pin(record), project_id=ledger["id"], project_sha256=ledger_sha,
+                passed=passed, checks=rows,
+                limitations=["Byte-pin verification only; caller must stop all project writers.",
+                             "No verification of factual claims, artistic quality, reviewer identity or provenance.",
+                             "No registry or project changes; multiple-project lessons need separate evidence review."])
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root")
@@ -342,6 +395,9 @@ def main():
     review.add_argument("--decision",required=True,choices=["supported","rejected","withdrawn"])
     review.add_argument("--reviewer",required=True); review.add_argument("--evidence",required=True)
     review.add_argument("--limitations",required=True); review.add_argument("--previous-sha256")
+    verify=sub.add_parser("verify-evidence")
+    verify.add_argument("id"); verify.add_argument("version"); verify.add_argument("--sha256",required=True)
+    verify.add_argument("--project",type=Path,required=True)
     search=sub.add_parser("search")
     search.add_argument("--context",action="append",default=[]); search.add_argument("--stage",choices=sorted(STAGES))
     search.add_argument("--include-candidates",action="store_true"); search.add_argument("--limit",type=int,default=20)
@@ -351,12 +407,15 @@ def main():
         if args.command=="add": result=registry.add(parse(read(args.file)))
         elif args.command=="show": result=registry.show(args.id,args.version,args.sha256)
         elif args.command=="review": result=registry.review(args.id,args.version,args.sha256,args.decision,args.reviewer,args.evidence,args.limitations,args.previous_sha256)
+        elif args.command=="verify-evidence":
+            require(sha_valid(args.sha256),"exact lesson pin required")
+            result=verify_evidence(registry.show(args.id,args.version,args.sha256)["record"],args.project)
         else: result=registry.search(args.context,args.stage,args.include_candidates,args.limit)
         print(json.dumps(result,ensure_ascii=True,indent=2,allow_nan=False))
     except (ValueError,OSError) as error:
         print(f"knowledge: {error}",file=sys.stderr)
         return 1
-    return 0
+    return 1 if args.command=="verify-evidence" and not result["passed"] else 0
 
 
 if __name__=="__main__":
