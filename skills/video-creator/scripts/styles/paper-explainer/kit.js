@@ -423,6 +423,73 @@
       Array.from({length: ripples}, (_, i) => { const rx = x + rnd(seed + i) * w, ry = y + 20 + rnd(seed + 40 + i) * (h - 30), l = 30 + rnd(seed + 80 + i) * 70;
         return `<path d="M${f(rx)} ${f(ry)}q${f(l / 4)} -5 ${f(l / 2)} 0t${f(l / 2)} 0" fill="none" stroke="#ffffff" stroke-opacity="${f(.18 + rnd(seed + 120 + i) * .25)}" stroke-width="3" stroke-linecap="round"/>`; }).join('');
   };
+  // P042.1: authored cross-section profiles, exact shared boundaries and anchored material detail.
+  function profileBands({id, surface, bands, detail=1}={}) {
+    if(typeof id!=='string'||!/^[a-z][a-z0-9-]{0,63}$/.test(id)) fail('profileBands needs a unique id');
+    if(!Array.isArray(surface)||surface.length<2||surface.length>128) fail('surface needs 2..128 points');
+    if(!Array.isArray(bands)||bands.length<1||bands.length>12) fail('bands needs 1..12 entries');
+    if(![0,1,2].includes(detail)) fail('detail must be 0, 1 or 2');
+    const coord=(v,n)=>{num(v,n);if(Math.abs(v)>1e6)fail(n+' out of range');return v;};
+    const color=v=>{if(typeof v!=='string'||!/^#[0-9a-fA-F]{6}$/.test(v))fail('band color must be six-digit hex');return v;};
+    const top=surface.map((p,i)=>{
+      if(!Array.isArray(p)||p.length!==2) fail('invalid surface point');
+      const x=coord(p[0],'x'),y=coord(p[1],'y');
+      if(i&&x-surface[i-1][0]<.01)fail('surface x must strictly increase by at least .01');
+      return [x,y];
+    });
+    const rows=[top],specs=bands.map((band,i)=>{
+      if(!band||typeof band!=='object')fail('invalid band');
+      const fill=color(band.color),mode=band.material??'grain';
+      if(!['grain','lamina','plain'].includes(mode))fail('invalid band material');
+      const heights=Array.isArray(band.thickness)?band.thickness:Array(top.length).fill(band.thickness);
+      if(heights.length!==top.length)fail('thickness count must match surface points');
+      rows.push(rows[i].map(([x,y],j)=>{
+        const h=coord(heights[j],'thickness');if(h<.01)fail('thickness must be positive');
+        return [x,coord(y+h,'boundary')];
+      }));
+      return {fill,mode};
+    });
+    const pair=p=>p.map(f).join(' ');
+    const line=points=>'M'+points.map(pair).join('L');
+    const path=i=>line(rows[i])+'L'+rows[i+1].slice().reverse().map(pair).join('L')+'Z';
+    const at=(x,band=0,fraction=0)=>{
+      coord(x,'sample x');num(fraction,'fraction');
+      if(!Number.isInteger(band)||band<0||band>=specs.length||fraction<0||fraction>1||x<top[0][0]||x>top.at(-1)[0])fail('profile sample outside range');
+      let j=1;while(j<top.length-1&&x>top[j][0])j++;
+      const t=(x-top[j-1][0])/(top[j][0]-top[j-1][0]);
+      const y=r=>rows[r][j-1][1]+t*(rows[r][j][1]-rows[r][j-1][1]);
+      return [x,y(band)+(y(band+1)-y(band))*fraction];
+    };
+    const render=()=>{
+      let out='';
+      for(let i=0;i<specs.length;i++){
+        const {fill,mode}=specs[i],d=path(i),cid=id+'-band-'+i;
+        out+=`<path d="${d}" fill="${fill}"/>`;
+        if(!detail)continue;
+        out+=`<clipPath id="${cid}"><path d="${d}"/></clipPath><g clip-path="url(#${cid})">`;
+        const shade=mix(fill,'#000000',.22),highlight=mix(fill,'#ffffff',.28);
+        // Edge relief is clipped inside its own material; adjacent bands share exactly one boundary.
+        out+=`<path d="${line(rows[i])}" fill="none" stroke="${highlight}" stroke-width="5" stroke-linejoin="round"/><path d="${line(rows[i+1])}" fill="none" stroke="${shade}" stroke-width="6" stroke-linejoin="round"/>`;
+        if(mode==='lamina'){
+          for(let k=1;k<=detail*3;k++){
+            const q=k/(detail*3+1);
+            const points=top.map(([x])=>at(x,i,q));
+            out+=`<path d="${line(points)}" fill="none" stroke="${k%2?shade:highlight}" stroke-opacity=".58" stroke-width="${k%2?1.7:2.5}" stroke-linejoin="round"/>`;
+          }
+        }else if(mode==='grain'){
+          const n=detail*24,left=top[0][0],span=top.at(-1)[0]-left;
+          for(let k=0;k<n;k++){
+            const u=((k*37+11+i*17)%101+.5)/101,q=.16+.68*((k*61+9+i*23)%97)/97;
+            const [x,y]=at(left+span*u,i,q),rx=2+(k*13%9),ry=rx*(.36+(k%4)*.08);
+            out+=`<ellipse cx="${f(x)}" cy="${f(y)}" rx="${rx}" ry="${f(ry)}" transform="rotate(${k*29%120-60} ${f(x)} ${f(y)})" fill="${k%3?shade:highlight}" opacity=".65"/>`;
+          }
+        }
+        out+='</g>';
+      }
+      return out;
+    };
+    return {at,render,boundaries:()=>rows.map(row=>row.map(p=>p.slice()))};
+  }
   // A posable cut-paper figure in a shared 300x640 viewBox (stand on y≈630, facing right in three-quarter view). Returns
   // the parts as markup plus transform origins (CSS, relative to the part box) for the engine's `origin` option, so the
   // topic can place body, head, near arm and eyelids as separate objects at the same position and width:
@@ -1135,5 +1202,5 @@
   }
 
   globalThis.paperKit = {art: {fibres, sheet, layered, castShadow, ring, connector, tileTexture, parts,
-    light, mix, cut, gouache, wave, ridge, strata, sky, haze, textures, groundPlane, worldCamera, cameraPath, rig2D, twoBoneIK, characterRig, walkCycle, characterPerformance, speechPerformance, characterIdentity, limbContour, masonry, facade, foliage, water, figure, deckle, penumbra, piece, folded, vellum, recede}, css, LABEL_STYLES, motion};
+    light, mix, cut, gouache, wave, ridge, strata, sky, haze, textures, groundPlane, worldCamera, cameraPath, rig2D, twoBoneIK, characterRig, walkCycle, characterPerformance, speechPerformance, characterIdentity, limbContour, masonry, facade, foliage, water, profileBands, figure, deckle, penumbra, piece, folded, vellum, recede}, css, LABEL_STYLES, motion};
 })();

@@ -470,3 +470,25 @@ assert.throws(()=>speechPerformance({timeline:{...speechTimeline,records:[]}}),/
 assert.throws(()=>speechPerformance({timeline:speechTimeline,turns:[{...turns[0],end:401},turns[1]],speaker:'guide'}),/invalid speaker turn/);
 assert.throws(()=>speechPerformance({timeline:{...speechTimeline,records:[{...speechTimeline.records[0],source:'estimated'}]}}),/unsupported phoneme timing/);
 console.log('Paper speaker-specific model-timed mouth shapes: passed');
+
+const profileBands = sandbox.paperKit.art.profileBands;
+const sectionOptions={id:'coast-test',surface:[[0,90],[50,60],[100,120]],bands:[
+  {color:'#a89b76',thickness:[20,30,40],material:'grain'},
+  {color:'#74624b',thickness:50,material:'lamina'}]};
+const section=profileBands(sectionOptions);
+assert.equal(JSON.stringify(section.at(25,0,.5)),'[25,87.5]');
+assert.equal(JSON.stringify(section.at(100,1,0)),'[100,160]');
+assert.equal(JSON.stringify(section.at(50,0,1)),JSON.stringify(section.at(50,1,0)));
+assert.equal(section.render(),section.render());
+assert.ok(!/NaN|Infinity|<filter/.test(section.render()));
+assert.ok(section.render().includes('coast-test-band-1'));
+assert.ok(!profileBands({...sectionOptions,detail:0}).render().includes('clipPath'));
+assert.ok(profileBands({...sectionOptions,detail:2}).render().length>section.render().length);
+const boundaries=section.boundaries();boundaries[0][0][1]=0;
+assert.equal(section.at(0)[1],90);
+assert.throws(()=>section.at(-1),/outside range/);
+assert.throws(()=>section.at(10,0,2),/outside range/);
+for(const bad of [{id:'bad"id'},{surface:[[0,0],[0,2]]},{bands:[{color:'#123456',thickness:0}]},{detail:3},{bands:[{color:'red',thickness:2}]},{bands:[{color:'#123456',thickness:[1]}]}]){
+  assert.throws(()=>profileBands({...sectionOptions,...bad}),/Paper kit:/);
+}
+console.log('Paper profile bands: passed');
