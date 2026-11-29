@@ -64,6 +64,7 @@ SUITES = [
     ("test-paper-profile.mjs", "browser", ["node", "browser", "ffmpeg"], None),
     ("test-paper-flow.mjs", "browser", ["node", "browser", "ffmpeg"], None),
     ("test-paper-radial.mjs", "browser", ["node", "browser", "ffmpeg"], None),
+    ("test-paper-courtyard.mjs", "browser", ["node", "browser", "ffmpeg"], None),
     ("test-network.mjs", "browser", ["node", "browser"], None), ("test-composition.mjs", "browser", ["node", "browser"], None),
     ("test_render_plan.py", "browser", ["node", "browser", "ffmpeg"], None), ("test_captions.py", "browser", ["node", "browser", "ffmpeg"], None),
     ("test_preflight.py", "browser", ["node", "browser", "ffmpeg"], None), ("test_paper_kit.py", "browser", ["node", "browser", "ffmpeg"], None),
