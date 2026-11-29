@@ -81,6 +81,7 @@ jobs:
           VC_CHROME: /usr/bin/google-chrome
           VC_PROFILE_ARTIFACTS: ${{ runner.temp }}/paper-profile-comparison
           VC_FLOW_ARTIFACTS: ${{ runner.temp }}/paper-flow-comparison
+          VC_RADIAL_ARTIFACTS: ${{ runner.temp }}/paper-radial-comparison
         run: python "$PKG/scripts/tests/run_all.py" --only core,node,browser,ffmpeg --json "$RUNNER_TEMP/test-results-${{ matrix.where }}.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
@@ -101,4 +102,11 @@ jobs:
         with:
           name: paper-flow-comparison-${{ matrix.where }}
           path: ${{ runner.temp }}/paper-flow-comparison
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: paper-radial-comparison-${{ matrix.where }}
+          path: ${{ runner.temp }}/paper-radial-comparison
           if-no-files-found: warn

@@ -423,6 +423,44 @@
       Array.from({length: ripples}, (_, i) => { const rx = x + rnd(seed + i) * w, ry = y + 20 + rnd(seed + 40 + i) * (h - 30), l = 30 + rnd(seed + 80 + i) * 70;
         return `<path d="M${f(rx)} ${f(ry)}q${f(l / 4)} -5 ${f(l / 2)} 0t${f(l / 2)} 0" fill="none" stroke="#ffffff" stroke-opacity="${f(.18 + rnd(seed + 120 + i) * .25)}" stroke-width="3" stroke-linecap="round"/>`; }).join('');
   };
+  // P042.2B: radial contours with authored time-varying radii and shared anchors.
+  function radialMorph({center,keys}={}) {
+    if(!Array.isArray(center)||center.length!==2)fail('radialMorph needs center [x,y]');
+    const bounded=(v,name)=>{num(v,name);if(Math.abs(v)>1e6)fail(name+' out of range');return v;};
+    const [cx,cy]=center.map(v=>bounded(v,'radial center'));
+    if(!Array.isArray(keys)||keys.length<2||keys.length>128)fail('radialMorph needs 2..128 keys');
+    const n=keys[0]?.radii?.length;
+    if(!Number.isInteger(n)||n<8||n>128)fail('radialMorph needs 8..128 radii');
+    const frames=keys.map((k,i)=>{
+      if(!k||!Array.isArray(k.radii)||k.radii.length!==n)fail('radialMorph radii count must match');
+      const t=bounded(k.t,'radial key time'),ease=k.ease??'smooth';
+      if(i&&t<=keys[i-1].t)fail('radial keys must strictly increase');
+      if(!['smooth','linear'].includes(ease))fail('invalid radial ease');
+      const radii=k.radii.map(r=>{bounded(r,'radial radius');if(r<.01)fail('radial radius must be positive');return r;});
+      return {t,radii,ease};
+    });
+    const unit=Array.from({length:n},(_,i)=>[Math.cos(2*Math.PI*i/n),Math.sin(2*Math.PI*i/n)]);
+    const at=t=>{
+      num(t,'radial time');
+      let radii;
+      if(t<=frames[0].t)radii=frames[0].radii;
+      else if(t>=frames.at(-1).t)radii=frames.at(-1).radii;
+      else{
+        const j=frames.findIndex(k=>k.t>=t),a=frames[j-1],b=frames[j];
+        let q=(t-a.t)/(b.t-a.t);
+        if(b.ease==='smooth')q=q*q*(3-2*q);
+        radii=a.radii.map((r,i)=>r+(b.radii[i]-r)*q);
+      }
+      // Use the same rounded vertices for the path and every attached anchor.
+      const points=unit.map(([x,y],i)=>[Number(f(cx+x*radii[i])),Number(f(cy+y*radii[i]))]);
+      const point=i=>{
+        if(!Number.isInteger(i)||i<0||i>=n)fail('radial anchor index outside contour');
+        return points[i].slice();
+      };
+      return {d:'M'+points.map(p=>p.join(' ')).join('L')+'Z',point,points:()=>points.map(p=>p.slice())};
+    };
+    return {count:n,at};
+  }
   // P042.2A: distance-based authored transport routes. Not a fluid or force simulation.
   function flowPath(points) {
     if(!Array.isArray(points)||points.length<2||points.length>128)fail('flowPath needs 2..128 points');
@@ -1234,5 +1272,5 @@
   }
 
   globalThis.paperKit = {art: {fibres, sheet, layered, castShadow, ring, connector, tileTexture, parts,
-    light, mix, cut, gouache, wave, ridge, strata, sky, haze, textures, groundPlane, worldCamera, cameraPath, rig2D, twoBoneIK, characterRig, walkCycle, characterPerformance, speechPerformance, characterIdentity, limbContour, masonry, facade, foliage, water, profileBands, flowPath, figure, deckle, penumbra, piece, folded, vellum, recede}, css, LABEL_STYLES, motion};
+    light, mix, cut, gouache, wave, ridge, strata, sky, haze, textures, groundPlane, worldCamera, cameraPath, rig2D, twoBoneIK, characterRig, walkCycle, characterPerformance, speechPerformance, characterIdentity, limbContour, masonry, facade, foliage, water, profileBands, flowPath, radialMorph, figure, deckle, penumbra, piece, folded, vellum, recede}, css, LABEL_STYLES, motion};
 })();

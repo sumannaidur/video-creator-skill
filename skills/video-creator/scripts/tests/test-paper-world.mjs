@@ -514,3 +514,22 @@ assert.throws(()=>flowPath([[0,0],[0,0]]),/length/);
 assert.throws(()=>flowPath([[0,0],[Infinity,1]]),/number/);
 const routeInput=[[0,0],[3,4]];const copiedRoute=flowPath(routeInput);routeInput[1][1]=100;assert.equal(copiedRoute.at(5).y,4);
 console.log('Paper distance-based transport: passed');
+
+const radialMorph=sandbox.paperKit.art.radialMorph;
+const radialKeys=[{t:1,radii:[40,30,20,30,40,30,20,30]},{t:3,radii:[20,30,40,30,20,30,40,30]}];
+const radial=radialMorph({center:[100,100],keys:radialKeys});
+assert.equal(radial.count,8);
+assert.equal(JSON.stringify(radial.at(0).point(0)),'[140,100]');
+assert.equal(JSON.stringify(radial.at(2).point(0)),'[130,100]');
+assert.equal(JSON.stringify(radial.at(2).point(2)),'[100,130]');
+assert.equal(JSON.stringify(radial.at(4).point(2)),'[100,140]');
+const radialEarlier=radial.at(2).d;radial.at(4);assert.equal(radial.at(2).d,radialEarlier);
+assert.ok(radialEarlier.startsWith('M130 100L'));
+const pts=radial.at(2).points();pts[0][0]=0;assert.equal(radial.at(2).point(0)[0],130);
+radialKeys[0].radii[0]=999;assert.equal(radial.at(0).point(0)[0],140);
+assert.throws(()=>radial.at(2).point(8),/anchor index/);
+assert.throws(()=>radial.at(NaN),/number/);
+for(const bad of [{center:[NaN,0]},{keys:[{t:1,radii:Array(8).fill(1)},{t:1,radii:Array(8).fill(1)}]},{keys:[{t:1,radii:Array(8).fill(1)},{t:2,radii:Array(8).fill(0)}]},{keys:[{t:1,radii:Array(8).fill(1)},{t:2,radii:Array(9).fill(1)}]}]){
+  assert.throws(()=>radialMorph({center:[100,100],keys:radialKeys,...bad}),/Paper kit:/);
+}
+console.log('Paper radial transformation: passed');
