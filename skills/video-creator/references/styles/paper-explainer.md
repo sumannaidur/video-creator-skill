@@ -184,6 +184,14 @@ Everything shares one `light()`.
 
 Any topic's objects, metaphors, scene layouts or cue times. The P012 tree and P013 flight artwork are examples, not templates.
 
+## Final stage coordinates (P041.3A, Paper only)
+
+New Paper topics that size artwork to the stage should set `stageLayout: 'final'` on `paperTopic`. In this mode the engine installs its layout and topic CSS before `symbols(ctx)`; both `symbols(ctx)` and `build(ctx)` receive the same frozen `ctx.stage = {width, height, ratio}` in layout CSS pixels, as measured by the renderer (offset dimensions). `ctx.aspect` still describes the canvas, not the artwork stage. Framed mode excludes the caption card and margins; full-bleed normally matches the canvas. Layout pixels are not encoded output pixels when capture scale differs.
+
+For a full-stage plate of width 1000 artwork units, use `const H = 1000 / ctx.stage.ratio` and viewBox `0 0 1000 H`. Convert the same artwork coordinates to placement percentages: x/1000×100 and y/H×100. For parts that must stay attached, use exact plates and compatible layer, transform and anchor choices; default cover plates scale 1.12× and parallax differs by layer. An exact plate still uses SVG slice, so match its viewBox ratio. Derive joints, eyes, soles and contact points from the constructed artwork and actual transforms, not a guessed coordinate. Inspect rendered contacts through camera and motion; the stage contract is not an automatic anchor solver.
+
+The opt-in engine refuses stage-size changes during initialization or rendering (including caption-driven reflow) with `[stage-layout-changed]`; fix the layout or presentation and rerun from a new checkpoint. Do not rebuild SVG definitions in `build()` to compensate for late layout CSS. Legacy topics without the opt-in keep their original initialization order and have no `ctx.stage`. Do not migrate existing projects implicitly. This contract does not extend to other styles.
+
 ## Full-bleed presentation (optional, P018.2)
 
 Set `topic.presentation = {mode: 'full-bleed', ...}` (see [rendering](../rendering.md#presentation-modes-topicpresentation)) to fill the whole frame with the paper scene, with no rounded stage and no caption panel.

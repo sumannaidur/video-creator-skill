@@ -203,11 +203,33 @@
     ctx.safe = pres ? pres.safe() : {left: 0, top: 0, right: 100, bottom: 100, captionTop: 100};
 
     const defs = document.querySelector('body > svg');
-    if (topic.symbols) defs.insertAdjacentHTML('beforeend', topic.symbols(ctx));
     const style = document.createElement('style');
     style.textContent = ENGINE_CSS + (topic.css ?? '');
-    document.head.append(style);
+    // Opt in: expose the actual laid-out stage before artwork construction. Preserve legacy
+    // initialization order for existing topics that may measure the pre-engine DOM.
+    const finalStage = topic.stageLayout === 'final';
+    const measureStage = () => {
+      const el = document.querySelector('.story-stage');
+      const width = el.offsetWidth, height = el.offsetHeight;
+      if (!(width > 0 && height > 0)) fail('[stage-layout] stage must have positive dimensions');
+      return Object.freeze({width, height, ratio: width / height});
+    };
+    const assertStage = () => {
+      if (!finalStage) return;
+      const actual = measureStage();
+      if (actual.width !== ctx.stage.width || actual.height !== ctx.stage.height)
+        fail(`[stage-layout-changed] built for ${ctx.stage.width}x${ctx.stage.height}, found ${actual.width}x${actual.height}; keep stage geometry stable across captions and shots`);
+    };
+    if (finalStage) {
+      document.head.append(style);
+      ctx.stage = measureStage();
+      ctx.safe = pres ? pres.safe() : ctx.safe;
+    }
+    if (topic.symbols) defs.insertAdjacentHTML('beforeend', topic.symbols(ctx));
+    if (!finalStage) document.head.append(style);
+    assertStage();
     const built = topic.build(ctx) ?? fail('topic.build returned nothing');
+    assertStage();
 
     // ---------- validation of topic output ----------
     const scenes = built.scenes ?? fail('build must return scenes');
@@ -307,6 +329,7 @@
     function renderAt(seconds) {
       if (!isNum(seconds)) throw new TypeError('Explicit seconds required');
       const t = Math.max(0, Math.min(duration, seconds));
+      assertStage();
       let index = shots.findLastIndex(s => s.start <= t);
       if (index < 0) index = 0;
       if (index !== active || stage.offsetWidth !== W || stage.offsetHeight !== H) setup(index);
@@ -378,6 +401,7 @@
         caption.style.opacity = String(current ? (current.id === 1 ? enter : Math.max(.35, enter)) : 0);
         caption.style.transform = `scale(${.97 + .03 * enter})`;
       }
+      assertStage();
       return {t, shot: shot.id, captionId: current?.id ?? null, camera: [cx, cy, zoom],
         transition: dissolve > 0 ? 'dissolve' : sheet !== null ? 'sheet' : null, ...(presState ?? {})};
     }

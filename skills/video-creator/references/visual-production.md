@@ -40,6 +40,7 @@ Follow [character performance review](character-performance-review.md) for every
   - **`allow`** records an intentional crop or overlap with a written reason.
   - A failure stops the render and writes `keyframes/composition-failure-<name>.json`. Checks that cannot be decided are reported as `unsupported`, never passed: 3D mesh occlusion, contrast on gradient or translucent labels, and anchors without a leader. The result is stored per keyframe in `keys-evidence.json`.
   - Supported by the shared shot core (eight styles, 3D on projected proxies) and Paper. These are geometric checks only; they say nothing about artistic quality.
+- **Paper stage coordinates (P041.3A):** use `stageLayout: 'final'` and `ctx.stage` for new stage-sized artwork; see the [Paper coordinate contract](styles/paper-explainer.md#final-stage-coordinates-p0413a-paper-only). The canvas and framed stage are not interchangeable. Align contacting pieces in a common coordinate space and verify actual rendered anchors.
 - **Timing:** every state is a pure function of time. Seed any variation; no randomness at render time.
 
 ## Production loop

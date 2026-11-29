@@ -179,6 +179,15 @@ def node(script, *args, project=None, topic=None, fps=24):
     return done
 
 
+# P041.3A: exercise the final-stage opt-in before the existing legacy regression.
+# The fixture asserts the measured DOM layout inside symbols() and build();
+# the engine asserts stage stability at every sampled time including caption updates.
+stage_fixture = FIX / "stage-layout-topic.js"
+stage_out = work / "stage-layout-keys"
+node("render.mjs", "--out", stage_out, "--scale", "0.5", "--keys-only", topic=stage_fixture)
+stage_ev = evidence(stage_out / "keys-evidence.json")
+check("Paper final-stage opt-in succeeds in framed artwork initialization and keys",
+      stage_ev["validation"]["status"] == "passed" and len(stage_ev["keyframes"]) >= 2)
 node("preflight.mjs", "--out", P / "qa/preflight", "--scale", "0.5")
 node("render.mjs", "--out", P / "render/final", "--scale", "0.5", "--name", "video.mp4", "--preflight", "qa/preflight/preflight.json")
 VP = ["render/final/" + evidence(P / "render/final/video-evidence.json")["sourceSnapshot"]["path"], "render/final/video.mp4", "render/final/video-evidence.json", "captions/captions.json", "captions/captions.srt", "captions/captions.vtt", "qa/preflight/preflight.json"]
