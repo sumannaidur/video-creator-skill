@@ -98,6 +98,22 @@ Use the existing plan and a brief `creative-decisions` note. Sketch the opening,
 
 Keep art independent of narration word order and label length. Bind motion to resolved cues and reserve space for localised text. Choose cuts, camera moves and effects when they clarify an action, reveal a relationship or carry a motif forward.
 
+## Creative-plan review gate (V3 development, before detailed artwork)
+
+A schema-valid or resolved plan is a technical checkpoint, not permission to construct the film. Review the actual authored plan, resolved narration intervals and story-role map together. Make a compact visual storyboard in the existing creative-decisions note: rough spatial layouts (simple sketches, boxes or thumbnails are sufficient) in the requested aspect ratio, in shot order. Show the opening, mechanism changes and payoff, not just a list of objects or adjectives. No full render is needed for this review.
+
+Retain a review section in that note, identifying the exact creative-plan and resolved-plan paths and SHA-256 hashes, narration timeline hash, delivery dimensions and selected style reference. Review the following against those inputs:
+
+| Decision | Required evidence |
+|---|---|
+| Visual coverage | For each script segment and each essential explanatory beat within it, identify the resolved speech interval/anchor, shot, visible subject, change or causal relationship, and what a viewer can infer without captions. Distinguish an intentional narration-only detail from an essential mechanism left unseen. One shot may cover several beats if its actual planned states carry them. |
+| Composition and continuity | For each shot, sketch the first read, subject scale, environment/depth or abstract layout, caption space, entry/exit state and any change of viewpoint. Explain a long hold or repeated view in terms of what visibly develops; distinguish a genuine viewpoint change from a zoom. |
+| Craft feasibility | For the focal subject(s), identify the recognizable structure, material/shape treatment, visible functional relationships, planned construction technique and existing supported renderer capability. Identify the hardest representative artwork to test first. Avoid placeholders standing in for essential evidence. |
+| Story and motion | Trace the opening question through visible cause and consequence to the payoff. Identify meaningful motion, speech-linked reveal anchors, cuts/holds/transitions and intended sound perspective; justify their function rather than meeting a fixed quota. |
+| Accuracy and risk | Check source guardrails, continuity, target format, caption clearance and practical limits. Name the strongest planned visual idea and the most consequential unresolved weakness. |
+
+Record each check as `ready`, `revise` or `unreviewed`, with concrete evidence and a short reason. This is a planning judgment, not an artistic score or a claim that images or motion were inspected. A missing essential visual explanation, incoherent subject identity, wrong delivery format, unsupported construction or a violated factual guardrail requires revision. An incomplete review is not ready. Correct the highest-impact defect within the existing scoped budget, or stop and report the blocker. If any check remains revise/unreviewed, do not start detailed artwork. In guided mode, present the reviewed plan to the owner; other modes still require this agent review. Review again if the pinned plan, timeline or effective delivery configuration changes. Keep the actual rendered keyframe and whole-preview gates separate.
+
 ### Motion primitives (optional, `scripts/styles/shared/motion.js`)
 
 Loaded by the Paper and shared shot-core engines (all styles except 3D Explainer). They are tools, not requirements. Choose them per object for a story reason:

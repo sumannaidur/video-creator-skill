@@ -2,6 +2,8 @@
 
 Author each topic as a **topic module**: original inline SVG artwork plus motion data, evaluated by the shot engine. The style file supplies the visual grammar; the topic module supplies every topic-specific shape, scene and cue.
 
+Before authoring detailed artwork in a new V3 production, check the [creative-plan review gate](creative-direction.md#creative-plan-review-gate-v3-development-before-detailed-artwork). The creative-decisions note must contain a ready review of the current plan, resolved narration and delivery configuration. A technical ledger completion alone does not satisfy this agent-executed prerequisite. If evidence is stale, missing or unresolved, return to planning and preserve the checkpoint.
+
 ## Original construction and adaptive detail
 
 For important artwork, apply [procedural craftsmanship](procedural-craftsmanship.md): establish projection, structural components, material and lighting, spatial relationships and visible action. Prioritize a representative hero frame before multiplying weak artwork across shots.
