@@ -412,7 +412,9 @@
       transition: s.transition ? {type: s.transition.type, at: s.transition.at, from: s.transition.from, to: s.transition.to} : null}));
     globalThis.paperShots = {duration, shots: summary, captions, cues, checks, renderAt};
     renderAt(0);
-    return {duration, shots: summary, captions, cues, checks, phrases, ...(plan ? {planCuesUsed: [...planCuesUsed]} : {}), ...(pres ? {presentation: pres.summary} : {})};
+    return {duration, shots: summary, captions, cues, checks, phrases,
+      ...(finalStage ? {stageGeometry: {mode: 'final', unit: 'css-px', ...ctx.stage}} : {}),
+      ...(plan ? {planCuesUsed: [...planCuesUsed]} : {}), ...(pres ? {presentation: pres.summary} : {})};
   }
 
   const ENGINE_CSS = `

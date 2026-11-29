@@ -186,8 +186,14 @@ stage_fixture = FIX / "stage-layout-topic.js"
 stage_out = work / "stage-layout-keys"
 node("render.mjs", "--out", stage_out, "--scale", "0.5", "--keys-only", topic=stage_fixture)
 stage_ev = evidence(stage_out / "keys-evidence.json")
+stage_geometry = stage_ev.get("stageGeometry", {})
+stage_width, stage_height = stage_geometry.get("width", 0), stage_geometry.get("height", 0)
 check("Paper final-stage opt-in succeeds in framed artwork initialization and keys",
-      stage_ev["validation"]["status"] == "passed" and len(stage_ev["keyframes"]) >= 2)
+      stage_ev["validation"]["status"] == "passed" and len(stage_ev["keyframes"]) >= 2
+      and stage_geometry.get("mode") == "final" and stage_geometry.get("unit") == "css-px"
+      and 0 < stage_width < 1080 and 0 < stage_height < 1920
+      and math.isclose(stage_geometry.get("ratio", 0), stage_width / stage_height, rel_tol=1e-12),
+      stage=stage_geometry)
 node("preflight.mjs", "--out", P / "qa/preflight", "--scale", "0.5")
 node("render.mjs", "--out", P / "render/final", "--scale", "0.5", "--name", "video.mp4", "--preflight", "qa/preflight/preflight.json")
 VP = ["render/final/" + evidence(P / "render/final/video-evidence.json")["sourceSnapshot"]["path"], "render/final/video.mp4", "render/final/video-evidence.json", "captions/captions.json", "captions/captions.srt", "captions/captions.vtt", "qa/preflight/preflight.json"]

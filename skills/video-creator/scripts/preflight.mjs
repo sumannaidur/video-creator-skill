@@ -112,6 +112,7 @@ export async function preflight(argv) {
     scope: 'technical geometry, visibility and timing checks only; not an assessment of artistic quality',
     binding: {sha256: preflightBinding({inputs, settings, browser}), topic: inputs.topic.sha256, timeline: inputs.timeline.sha256,
       plan: inputs.plan?.sha256 ?? null, backend: backend.name, browser, settings: {...settings, scale: null, quality: null}},
+    ...(installed.stageGeometry ? {stageGeometry: installed.stageGeometry} : {}),
     frames: {inspected: frames, fps: args.fps, duration: installed.duration, transitionFrames, cameraZoomRange: frames ? cameraRange : null},
     comparison: {inputs, settings, browser, duration: installed.duration, shots: installed.shots ?? [], frames: Math.ceil(installed.duration * args.fps)},
     exempt, checks, defects: defects.sort((a, b) => a.seconds - b.seconds),
